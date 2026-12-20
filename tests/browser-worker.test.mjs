@@ -1,0 +1,199 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { WebSocket } from 'ws'
+import { chromium } from 'playwright-core'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { fileURLToPath } from 'node:url'
+import { invoke } from '../client.mjs'
+import { makeBridge } from '../src/web/browser-bridge.mjs'
+
+const extension = 'chrome-extension://' + 'b'.repeat(32)
+const fileId = 'sample',
+  pageId = 'one',
+  path = '/file/sample/one'
+test('scoped pairing refuses a different page, legacy handshake and mismatched reply', async (t) => {
+  const bridge = makeBridge()
+  t.after(() => bridge.close())
+  const { code } = await bridge.open({ fileId, pageId })
+  const [port, secret] = code.split('-')
+  for (const candidate of [undefined, '/file/sample/other', '/file/wrong/one', path]) {
+    const ws = new WebSocket('ws://127.0.0.1:' + port + '/paper', { origin: extension })
+    await once(ws, 'open')
+    ws.send(JSON.stringify({ type: 'pair', code: secret, path: candidate }))
+    if (candidate !== path) {
+      await once(ws, 'close')
+      assert.equal(bridge.status().connected, false)
+      continue
+    }
+    await once(ws, 'message')
+    const pending = bridge.send('get_basic_info')
+    const [msg] = await once(ws, 'message')
+    ws.send(JSON.stringify({ id: JSON.parse(msg).id, result: { fileId, pageId: 'wrong' } }))
+    await assert.rejects(pending, /paired page/)
+    assert.equal(bridge.status().connected, false)
+  }
+})
+test(
+  'real extension worker and MCP server with mocked Chrome tab APIs on an offline document',
+  { timeout: 60000 },
+  async (t) => {
+    const client = new Client({ name: 'extension-check', version: '1' })
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [fileURLToPath(new URL('../cli.mjs', import.meta.url)), '--browser'],
+      }),
+    )
+    t.after(() => client.close())
+    const call = (name, args = {}) => invoke(client, name, args)
+    const browser = await chromium.launch({
+      channel: process.platform === 'win32' ? 'msedge' : 'chrome',
+      headless: true,
+    })
+    t.after(() => browser.close())
+    const page = await browser.newPage({ offline: true })
+    const tab = { id: 12, url: 'https://app.paper.design' + path, active: true, title: 'isolated' }
+    await page.route('**/*', (route) =>
+      route.fulfill({
+        contentType: 'text/html;charset=utf-8',
+        body: '<main id="root"><div data-node-id="card"><div data-node-id="row.b@a[2]" data-text-color-fill contenteditable="true">旧标题</div></div></main>',
+      }),
+    )
+    await page.goto(tab.url)
+    await page.evaluate(() => {
+      globalThis.used = []
+      for (const type of ['copy', 'cut', 'paste'])
+        document.addEventListener(type, () => used.push(type))
+    })
+    const select = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[contenteditable=true]')
+        el.focus()
+        const range = document.createRange()
+        range.selectNodeContents(el)
+        getSelection().removeAllRanges()
+        getSelection().addRange(range)
+      })
+    let onMessage,
+      onUpdate,
+      documentId = 'doc1'
+    const previous = globalThis.WebSocket
+    t.after(() => {
+      delete globalThis.chrome
+      globalThis.WebSocket = previous
+    })
+    globalThis.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url, { origin: extension })
+      }
+    }
+    globalThis.chrome = {
+      tabs: {
+        query: async () => [tab],
+        get: async (id) => {
+          assert.equal(id, tab.id)
+          return tab
+        },
+        onRemoved: { addListener() {} },
+        onUpdated: {
+          addListener(fn) {
+            onUpdate = fn
+          },
+        },
+      },
+      action: { setBadgeText() {} },
+      runtime: {
+        id: 'b'.repeat(32),
+        getURL: (x) => extension + '/' + x,
+        onMessage: {
+          addListener(fn) {
+            onMessage = fn
+          },
+        },
+      },
+      scripting: {
+        async executeScript({ target, world, func, args }) {
+          assert.equal(world, 'ISOLATED')
+          assert.equal(target.tabId, tab.id)
+          if (target.documentIds)
+            assert.deepEqual(target.documentIds, [documentId], 'wrong document')
+          return [{ documentId, result: await page.evaluate(func, args[0]) }]
+        },
+      },
+    }
+    await import('../browser/worker.js')
+    const popup = (msg) =>
+      new Promise((reply) =>
+        onMessage(msg, { id: chrome.runtime.id, url: chrome.runtime.getURL('popup.html') }, reply),
+      )
+    async function pair() {
+      const { code } = await call('browser_connect', { fileId, pageId })
+      const status = await popup({ type: 'connect', code })
+      assert.equal(status.connected, true, status.error)
+      assert.equal((await call('browser_status')).pageId, pageId)
+    }
+    await pair()
+    const [leaf] = (await call('get_children', { fileId, nodeIds: ['card'] })).parents[0].children
+    const write = (nodeId = leaf.id) =>
+      call('set_text_content', { fileId, updates: [{ nodeId, html: '新标题 🌄' }] })
+    await select()
+    await assert.rejects(write(), /selection changed/)
+    const current = await call('get_selection', { fileId })
+    assert.equal(current.renderedNodeVerified, true)
+    assert.deepEqual(current.nodeIds, [leaf.id])
+    await assert.rejects(call('get_selection', { fileId: 'other' }), /paired page/)
+    await assert.rejects(write('card'), /selection changed/)
+    await call('get_selection')
+    await page.evaluate(() =>
+      document
+        .querySelector('[contenteditable]')
+        .insertAdjacentHTML('afterend', '<span data-node-id="row.b@a[2]"></span>'),
+    )
+    await assert.rejects(write(), /selection changed/)
+    await page.evaluate(() => document.querySelector('span').remove())
+    await select()
+    await call('get_selection')
+    await page.evaluate(() => {
+      const el = document.querySelector('[contenteditable]')
+      el.replaceWith(el.cloneNode(true))
+    })
+    await select()
+    await assert.rejects(write(), /selection changed/)
+    await call('get_selection')
+    await call('browser_disconnect')
+    await popup({ type: 'disconnect' })
+    await pair()
+    await assert.rejects(write(), /selection changed/)
+    await call('get_selection')
+    const updated = await write()
+    assert.equal(updated.nodeId, leaf.id)
+    assert.equal(updated.editorMatches, true)
+    assert.equal(updated.persistence, 'unverified')
+    await assert.rejects(write(), /selection changed/)
+    await page.evaluate(() =>
+      document.querySelector('[contenteditable]').removeAttribute('contenteditable'),
+    )
+    const after = await call('get_node_info', { fileId, nodeIds: [leaf.id] })
+    assert.equal(after.nodes[0].textContent, '新标题 🌄')
+    await page.evaluate(() => {
+      document.activeElement.blur()
+      document.querySelector('[data-node-id=card]').setAttribute('aria-selected', 'true')
+      document.querySelector('[data-text-color-fill]').setAttribute('data-selected', 'true')
+    })
+    const selected = await call('get_selection', { fileId })
+    assert.equal(selected.readOnly, true)
+    assert.deepEqual(selected.nodeIds, ['card', leaf.id])
+    assert.equal(selected.revision, undefined)
+    await assert.rejects(write(), /visible canvas/)
+    await page.evaluate(() => (document.querySelector('[data-node-id=card]').hidden = true))
+    assert.equal((await call('get_selection')).selectionVerified, false)
+    assert.deepEqual(await page.evaluate(() => used), [])
+    documentId = 'doc2'
+    await assert.rejects(call('get_basic_info'), /wrong document/)
+    onUpdate(tab.id, { status: 'loading' })
+    assert.equal((await popup({ type: 'status' })).connected, false)
+    await call('browser_disconnect')
+  },
+)

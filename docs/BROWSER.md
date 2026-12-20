@@ -53,7 +53,7 @@ node --test tests/public-page.test.mjs
 
 1. 调用 get_basic_info 查看 fileId、pageId、hierarchyAvailable 和 roots。没有标记或标记冲突时，层级查询不可用。
 2. 用 `get_children` 传 `{"fileId":"test","pageId":"p1","nodeIds":["card"]}`，示例 ID 需替换为上一步结果。parents 中的 children 只包含下一层带标记元素。get_tree_summary 另支持 depth，默认 3，最大 10。
-3. get_node_info 和 get_computed_styles 接受同样的 ID。find_nodes 用 fileId、可选的 nodeId 限定分支。name 匹配图层名片段，textValue 匹配文字内容，支持星号通配符。图层名可能为空。返回的 ID 只能读取，不能用于文字写入。
+3. get_node_info 和 get_computed_styles 接受同样的 ID。find_nodes 用 fileId、可选的 nodeId 限定分支。name 匹配图层名片段，textValue 匹配文字内容，支持星号通配符。图层名可能为空。查询结果本身不授予编辑权限。
 4. get_jsx 和 export_jsx 接受 fileId、nodeId 和可选的 styles（inline 或 tailwind）。前者返回静态 JSX，可加 includeRootPositioning 保留根节点定位。后者生成可编译的 React 默认导出。每次最多读取 200 个已渲染节点、40 层子节点。图片、矢量路径、字体文件、组件定义和没有节点标记的包装层可能缺失。omittedAssetNodes 列出检测到缺失素材的节点。
 
 每次查询重新读取 data-paper-node-id 或 data-node-id，按 data-parent-id 或最近的带标记祖先建树。重复 ID、父级冲突、缺失父级或循环会阻止查询。未挂载元素和没有标记的中间层可能缺失，因此 complete 始终为 false。DOM 层级与 Paper 文档内部层级是否一致尚未验证。
@@ -61,17 +61,36 @@ node --test tests/public-page.test.mjs
 ## 连接
 
 1. 使用者允许加载扩展后，在 Chromium 测试配置中加载 [browser 目录](../browser/manifest.json) 的未打包扩展。扩展仅声明 activeTab 和 scripting，未要求常驻站点权限、调试权限或剪贴板权限。
-2. 在已登录的 Paper 网页中打开目标文件和页面。通过 paper_local 调用 browser_connect，获取一次性配对码，在当前页的扩展弹窗中手动输入。配对有效期为 5 分钟。不要把配对码放进项目、截图或工单。
-3. browser_status 检查连接。browser_get_basic_info 核对当前文件和页面。切换页面、关闭或重载标签页后需要重新配对。使用结束时调用 browser_disconnect 或点击断开连接。
+2. 在已登录的 Paper 网页中打开目标文件和页面。调用 browser_connect 获取一次性配对码。在当前页的扩展弹窗中输入。配对码有效期为 5 分钟，不要放进项目、截图或工单。扩展 0.3.0 起可给 browser_connect 传 `{"fileId":"sample","pageId":"one"}` 限定目标。请替换为文件链接中的实际 ID。
+3. 用 browser_status 检查连接及配对的 fileId、pageId。扩展每次查询都核对标签页和浏览器文档 ID。切换文件、切页、关闭或重载后需要重新配对。使用结束时调用 browser_disconnect 或点击断开连接。
 
-## 读写
+## 配对后的选区与文字
 
-- 在画布中进入一个纯文字层，选中全部正文。不要选中评论、表单或其他输入框。browser_get_selection 会返回当前内容 text、选中文字 selected、临时 nodeId 和 revision。核对内容和位置，确认 plainEditor 为 true，selected 与 text 一致。
+以下示例使用 `--browser` 独立服务。在默认草稿服务中，给设计工具名称加上 `browser_` 前缀。
+
+普通图层选区只能读取。get_selection 检查带节点 ID 的可见元素是否有明确的 aria-selected 或 data-selected 标记。selectionVerified 为 false 时无法确定选区，不能据此断言用户未选中任何图层。
+
+在可编辑的文件中，进入单个纯文字层并全选正文。调用 get_selection，核对 plainEditor 为 true、selected 与 text 一致。若 renderedNodeVerified 为 true，nodeId 对应已核对的画布文字节点，可以直接调用 set_text_content。例如：
+
+~~~json
+{
+  "fileId": "sample",
+  "updates": [{"nodeId": "row.b@a[2]", "html": "新标题 🌄"}]
+}
+~~~
+
+只支持当前选中的一个编辑框。服务会对照刚才读取的正文、选区、编辑元素和节点标记。换页、重新配对、替换编辑框、重复 ID 或旧选区过期都需要重新读取。退出编辑后可用同一 ID 调用 get_node_info 核对 textContent。只有重新加载文件后再次看到目标内容，才能进一步判断保存结果。
+
+### 无法匹配画布节点时
+
+- renderedNodeVerified 为 false 时，文字编辑框会返回临时 nodeId 和 revision。不能使用查询到的画布 ID 代替临时引用。以下使用默认服务的工具名。
 - browser_set_text_content 传入 fileId、revision、旧值 expected，并在 nodeId 加 text 或单条 updates 中选一种。text 可含换行。updates 形如 `[{nodeId, html:"山间晨光 🌤️<br>日出 06:42 &amp; 云海"}]`。仅接受纯文本、实体和换行，不能带格式。若确认是新建的空画布正文，要求 emptyEditor 为 true，传 expected 为空字符串、allowEmpty 为 true。
 - 引用只适用于当前编辑元素，45 秒失效，一次写入后必须重新读取。跳过含链接、混合样式或嵌入内容的文字。浏览器可能把新行存为 div 或 br，最终以重新打开后的显示文字为准。
 - editorMatches 仅展示浏览器输入事件和文本回读是否符合预期。退出编辑后重新打开同一图层，用 browser_get_node_info 核对，再在桌面端确认是否同步。输入结果不确定时不要自动重试。browser_get_computed_styles 返回的是网页编辑器的 CSS。
 
 ## 边界与复查
+
+运行 `node --test tests/browser-worker.test.mjs` 验证文件和页面限制、文档切换、按 ID 更新与重新配对。测试运行扩展的 worker 和真实 stdio 服务，用模拟的 Chrome 标签页与脚本接口连接离线测试页面。尚未在已登录的私有 Paper 文件中核实编辑标记或云端保存结果。
 
 服务启动时不开端口。browser_connect 临时绑定 127.0.0.1 的随机端口，接受单个扩展会话。连接最长 15 分钟，保活消息不读取页面。网页切换和超时会阻止后续写入。请只在可信本机使用。
 

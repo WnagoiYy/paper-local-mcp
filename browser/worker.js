@@ -31,6 +31,18 @@ async function connect(code) {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
   const path = tab?.url && pagePath(tab.url)
   if (!path) throw Error('请先打开 Paper 网页版中的文件。')
+  const [document] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    world: 'ISOLATED',
+    func: (expected) =>
+      location.origin === 'https://app.paper.design' &&
+      (location.pathname === expected || location.pathname.startsWith(expected + '/')) &&
+      window === window.top,
+    args: [path],
+  })
+  if (!document?.result || !document.documentId || session)
+    throw Error('请重新打开目标页面后配对。')
+  const sessionId = crypto.randomUUID()
   const ws = new WebSocket('ws://127.0.0.1:' + parts[1] + '/paper')
   const s = (session = { ws, path, tabId: tab.id, title: tab.title, ready: false, busy: false })
   await new Promise((resolve, reject) => {
@@ -38,7 +50,7 @@ async function connect(code) {
       if (session === s) close()
       reject(Error('连接超时，请重新配对。'))
     }, 5000)
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'pair', code: parts[2].toLowerCase() }))
+    ws.onopen = () => ws.send(JSON.stringify({ type: 'pair', path, code: parts[2].toLowerCase() }))
     ws.onclose = () => {
       clearTimeout(timeout)
       if (session === s) close()
@@ -81,12 +93,12 @@ async function connect(code) {
           if (!current.active || !current.url || pagePath(current.url) !== s.path || session !== s)
             throw Error('Return to the paired tab')
           const [response] = await chrome.scripting.executeScript({
-            target: { tabId: s.tabId },
+            target: { tabId: s.tabId, documentIds: [document.documentId] },
             world: 'ISOLATED',
             func: editorOperation,
-            args: [{ path: s.path, method: msg.method, args: msg.args }],
+            args: [{ path: s.path, method: msg.method, args: msg.args, sessionId }],
           })
-          if (!response?.result)
+          if (!response?.result || response.documentId !== document.documentId)
             throw Error('No result. Inspect the editable text selection in Paper before retrying.')
           const payload = JSON.stringify({ id: msg.id, result: response.result })
           if (new TextEncoder().encode(payload).length > 250 * 1024)

@@ -13,22 +13,27 @@ export function makeBridge() {
     deadline = 0,
     pending,
     watch,
+    requested,
+    paired,
     tries = 0
   const status = () => ({
     connected: !!client,
     pairing: !!listener && !client,
+    ...(paired ?? requested),
     expiresAt: listener ? new Date(deadline).toISOString() : null,
   })
   function close() {
     if (pending) pending.fail(Error('Session closed. Check the editor before retrying.'))
     clearInterval(watch)
     const server = listener
-    client = listener = code = undefined
+    client = listener = code = requested = paired = undefined
     server?.clients.forEach((ws) => ws.terminate())
     server?.close()
   }
-  async function open() {
+  async function open(target = {}) {
     if (listener) throw Error('Disconnect the existing browser session first')
+    if (target.pageId && !target.fileId) throw Error('Specify fileId with pageId')
+    requested = { fileId: target.fileId, pageId: target.pageId }
     code = randomBytes(6).toString('hex')
     deadline = Date.now() + 5 * 60_000
     tries = 0
@@ -62,12 +67,23 @@ export function makeBridge() {
           return ws.terminate()
         }
         if (client !== ws) {
-          if (client || msg?.type !== 'pair' || msg.code !== code) {
+          const route =
+            typeof msg?.path === 'string' &&
+            msg.path.match(/^\/file\/([\w-]{1,128})\/([\w-]{1,128})$/)
+          if (
+            client ||
+            msg?.type !== 'pair' ||
+            msg.code !== code ||
+            (msg.path !== undefined && !route) ||
+            (requested.fileId && requested.fileId !== route?.[1]) ||
+            (requested.pageId && requested.pageId !== route?.[2])
+          ) {
             ws.terminate()
             if (++tries >= 5 && !client) close()
             return
           }
           clearTimeout(timer)
+          paired = route ? { fileId: route[1], pageId: route[2] } : undefined
           code = undefined
           client = ws
           deadline = Date.now() + 15 * 60_000
@@ -77,7 +93,13 @@ export function makeBridge() {
         if (!pending || msg?.id !== pending.id) return
         if (msg.error || !msg.result || typeof msg.result !== 'object')
           pending.fail(Error(String(msg.error ?? 'Invalid extension reply').slice(0, 320)))
-        else pending.done(msg.result)
+        else if (
+          paired &&
+          (msg.result.fileId !== paired.fileId || msg.result.pageId !== paired.pageId)
+        ) {
+          pending.fail(Error('Reply differs from the paired page'))
+          close()
+        } else pending.done(msg.result)
       })
     })
     await new Promise((resolve, reject) => {
@@ -102,6 +124,12 @@ export function makeBridge() {
     if (!client || client.readyState !== 1 || Date.now() >= deadline)
       throw Error('Pair the Paper web extension first')
     if (pending) throw Error('Previous browser operation still running')
+    if (
+      paired &&
+      ((args.fileId !== undefined && args.fileId !== paired.fileId) ||
+        (args.pageId !== undefined && args.pageId !== paired.pageId))
+    )
+      throw Error('Requested target differs from the paired page')
     const id = randomUUID()
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -134,9 +162,18 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   if (!reader) {
     register(
       'connect',
-      'Start an optional, short-lived loopback pairing for the Paper Local web extension. Give the user the one-time code privately.',
-      {},
-      () => bridge.open(),
+      'Pair a Paper tab using the local extension. Optional fileId and pageId restrict pairing to the requested document. Keep the one-time code private.',
+      {
+        fileId: z
+          .string()
+          .regex(/^[\w-]{1,128}$/)
+          .optional(),
+        pageId: z
+          .string()
+          .regex(/^[\w-]{1,128}$/)
+          .optional(),
+      },
+      (target) => bridge.open(target),
     )
     register('status', 'Show browser pairing state. No page access.', {}, () => bridge.status())
     register('disconnect', 'Stop the local extension session and close its port.', {}, () => {
@@ -197,18 +234,16 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
       method,
       reader
         ? 'Read the configured public page. get_basic_info reports rendered roots. Use their IDs to inspect nodes.'
-        : 'Read the paired page or active editable text. get_basic_info reports rendered roots when available. Supply fileId and nodeIds for marked DOM node reads. get_selection issues a 45-second single-use editor reference.',
-      method === 'get_selection'
-        ? {}
-        : method === 'get_basic_info'
-          ? { fileId: id.optional(), pageId: id.optional() }
-          : reader
-            ? targeted
-            : {
-                fileId: id.optional(),
-                pageId: id.optional(),
-                nodeIds: targeted.nodeIds.optional(),
-              },
+        : 'Read the paired page or active editable text. get_basic_info reports rendered roots when available. Supply fileId and nodeIds for marked DOM node reads. get_selection reports visible marked selections as read-only or a single-use text editor revision valid for 45 seconds. An unverified selection does not imply no selection.',
+      method === 'get_selection' || method === 'get_basic_info'
+        ? { fileId: id.optional(), pageId: id.optional() }
+        : reader
+          ? targeted
+          : {
+              fileId: id.optional(),
+              pageId: id.optional(),
+              nodeIds: targeted.nodeIds.optional(),
+            },
       (args) => {
         if (args.nodeIds && !args.fileId) throw Error('Include fileId with nodeIds')
         return bridge.send(method, args)
@@ -218,16 +253,16 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   if (reader) return reader
   register(
     'set_text_content',
-    'Replace one fully selected plain web text layer with Unicode text or one updates entry containing plain HTML with br. Empty editors require allowEmpty. Check editorMatches and reopen the layer to verify persistence.',
+    'Replace the fully selected plain editor once. After get_selection returns a verified rendered node, pass fileId and one updates entry with that nodeId and plain HTML with br. Unmarked editors require revision and expected. Empty editors require allowEmpty. Reopen to verify persistence.',
     {
-      nodeId: z.string().uuid().optional(),
+      nodeId: nodeId.optional(),
       fileId: z.string().min(1).max(240).optional(),
       updates: z
-        .array(z.object({ nodeId: z.string().uuid(), html: z.string().min(1).max(4096) }).strict())
+        .array(z.object({ nodeId, html: z.string().min(1).max(4096) }).strict())
         .length(1)
         .optional(),
-      revision: z.string().uuid(),
-      expected: z.string().max(16384),
+      revision: z.string().uuid().optional(),
+      expected: z.string().max(16384).optional(),
       allowEmpty: z.boolean().default(false),
       text: z
         .string()
@@ -247,11 +282,21 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
         nodeId = entry.nodeId
         text = body.text
       }
-      if (!nodeId || !text || (!args.expected && !args.allowEmpty))
+      const useSelection =
+        args.revision === undefined &&
+        args.expected === undefined &&
+        !!args.fileId &&
+        !!args.updates
+      if (
+        !nodeId ||
+        !text ||
+        (!useSelection && (!args.revision || (!args.expected && !args.allowEmpty)))
+      )
         throw Error(
           'Check the reviewed node and expected text. An empty editor requires allowEmpty.',
         )
       return bridge.send('set_text_content', {
+        useSelection,
         nodeId,
         text,
         fileId: args.fileId,

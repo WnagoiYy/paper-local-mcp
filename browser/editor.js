@@ -1,6 +1,6 @@
 // Passed as a function to chrome.scripting in the isolated extension world.
 // No application objects, page scripts, stored account data or network requests.
-export async function editorOperation({ path, method, args = {} }) {
+export async function editorOperation({ path, method, args = {}, sessionId }) {
   function checkPage() {
     const route = location.pathname.match(/^\/file\/([\w-]+)\/([\w-]+)(?:\/|$)/)
     if (
@@ -16,6 +16,14 @@ export async function editorOperation({ path, method, args = {} }) {
   const page = checkPage()
   const root = document.getElementById('root')
   if (!root) throw Error('Paper editor unavailable')
+  const editing = globalThis.__paperLocalEditing
+  const old = editing?.sessionId === sessionId ? editing?.current : undefined
+  if (editing && (method === 'get_selection' || method === 'set_text_content'))
+    editing.current = null
+  const active = document.activeElement
+  const el = active?.closest(
+    '[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"]',
+  )
   // Text writes must consume their one-shot revision even on a mismatched file.
   if (method !== 'set_text_content' && args.fileId !== undefined && args.fileId !== page.fileId)
     throw Error('Wrong file')
@@ -28,7 +36,8 @@ export async function editorOperation({ path, method, args = {} }) {
       'find_nodes',
       'rendered_subtree',
     ].includes(method) ||
-    args.nodeIds
+    args.nodeIds ||
+    (method === 'get_selection' && !el)
   ) {
     // Rebuild on demand. Never use a DOM id, label, indentation or sibling order as a node id.
     const selector = '[data-paper-node-id],[data-node-id]'
@@ -41,6 +50,8 @@ export async function editorOperation({ path, method, args = {} }) {
       scope: 'Rendered DOM markers only. Unmounted layers and unmarked ancestors are unknown.',
     }
     const unavailable = () => {
+      if (method === 'get_selection')
+        return { ...base, nodeIds: [], nodes: [], selectionVerified: false, readOnly: true }
       if (method === 'get_basic_info')
         return { ...base, title: document.title, hierarchyAvailable: false }
       throw Error('No unambiguous rendered node hierarchy on this page')
@@ -100,6 +111,25 @@ export async function editorOperation({ path, method, args = {} }) {
       ...(textOf(r) !== undefined && { componentType: 'Text' }),
       readOnly: true,
     })
+    if (method === 'get_selection') {
+      const selected = [...nodes.values()].filter(
+        ({ el }) =>
+          el.matches('[aria-selected=true],[data-selected=true]') &&
+          !el.closest('[hidden],[aria-hidden=true],[inert]') &&
+          el.getClientRects().length &&
+          getComputedStyle(el).visibility === 'visible',
+      )
+      if (!selected.length) return unavailable()
+      if (selected.length > 100) throw Error('Select at most 100 rendered nodes')
+      return {
+        ...base,
+        selectionVerified: true,
+        readOnly: true,
+        nodeIds: selected.map((r) => r.id),
+        nodes: selected.map(info),
+        scope: 'Explicit selection attributes on visible marked layers only.',
+      }
+    }
     if (method === 'get_basic_info')
       return {
         ...base,
@@ -246,10 +276,6 @@ export async function editorOperation({ path, method, args = {} }) {
       [summary ? 'summaries' : 'parents']: targets.map((r) => visit(r, summary ? args.depth : 1)),
     }
   }
-  const active = document.activeElement
-  const el = active?.closest(
-    '[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"]',
-  )
   const selection = window.getSelection()
   const inside = () =>
     selection?.rangeCount === 1 &&
@@ -266,9 +292,34 @@ export async function editorOperation({ path, method, args = {} }) {
     !inside()
   )
     throw Error('Enter a visible canvas text editor and select its text in Paper')
-  const state = (globalThis.__paperLocalEditing ??= { refs: new WeakMap() })
+  if (!globalThis.__paperLocalEditing || globalThis.__paperLocalEditing.sessionId !== sessionId)
+    globalThis.__paperLocalEditing = { sessionId, refs: new WeakMap() }
+  const state = globalThis.__paperLocalEditing
   if (!state.refs.has(el)) state.refs.set(el, crypto.randomUUID())
-  const nodeId = state.refs.get(el)
+  const editorId = state.refs.get(el)
+  function renderedTarget() {
+    const selector = '[data-node-id],[data-paper-node-id]'
+    const marker = el.closest(selector)
+    if (!marker) return
+    const id = marker.dataset.nodeId ?? marker.dataset.paperNodeId
+    if (
+      !root.contains(marker) ||
+      !id ||
+      !/^[\w.@%\[\]-]{1,256}$/.test(id) ||
+      (marker.dataset.paperNodeId !== undefined && marker.dataset.paperNodeId !== id) ||
+      marker.querySelector(selector) ||
+      marker.closest('[role=tree],[role=toolbar]') ||
+      marker.textContent !== el.textContent ||
+      ![el, marker].some((e) => e.matches('[data-text-color-fill],[data-paper-text-block]'))
+    )
+      return
+    const matches = [...root.querySelectorAll(selector)].filter(
+      (e) => e.dataset.nodeId === id || e.dataset.paperNodeId === id,
+    )
+    if (matches.length === 1) return id
+  }
+  const renderedId = renderedTarget()
+  const nodeId = renderedId ?? editorId
   const emptyEditor = () =>
     !el.childNodes.length || (el.childNodes.length === 1 && el.firstChild.nodeName === 'BR')
   const visible = () => (emptyEditor() ? '' : el.innerText.replace(/\r\n?/g, '\n'))
@@ -297,17 +348,24 @@ export async function editorOperation({ path, method, args = {} }) {
   const snapshot = {
     ...page,
     nodeId,
+    nodeIds: renderedId ? [renderedId] : [],
+    renderedNodeVerified: !!renderedId,
     text,
     selected,
     plainEditor: plainEditor(),
     emptyEditor: emptyEditor(),
     styles,
     screenBounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
-    scope: 'active web text editor; session element reference',
+    scope: renderedId
+      ? 'Selected text editor matched to one rendered layer'
+      : 'Active web text editor only',
   }
   if (method === 'get_selection') {
     const revision = crypto.randomUUID()
     state.current = {
+      editorId,
+      renderedId,
+      path,
       nodeId,
       text,
       revision,
@@ -320,17 +378,24 @@ export async function editorOperation({ path, method, args = {} }) {
   }
   if (method === 'get_node_info' || method === 'get_computed_styles') return snapshot
   if (method !== 'set_text_content') throw Error('Unknown operation')
-  const old = state.current
-  state.current = null
+  const implicit =
+    args.useSelection === true &&
+    !!renderedId &&
+    args.fileId === page.fileId &&
+    args.revision === undefined &&
+    args.expected === undefined
   const live = selection.getRangeAt(0)
   if (
     !old ||
+    old.path !== path ||
+    old.editorId !== editorId ||
+    old.renderedId !== renderedId ||
     old.nodeId !== nodeId ||
-    old.revision !== args.revision ||
+    (!implicit && old.revision !== args.revision) ||
     old.expires < Date.now() ||
     (args.fileId !== undefined && args.fileId !== page.fileId) ||
     nodeId !== args.nodeId ||
-    args.expected !== text ||
+    (!implicit && args.expected !== text) ||
     old.text !== text ||
     old.selected !== selected ||
     !live.compareBoundaryPoints ||
@@ -351,7 +416,7 @@ export async function editorOperation({ path, method, args = {} }) {
     throw Error('Select the entire text of one layer before writing')
   if (!plainEditor() || old.markup !== el.innerHTML)
     throw Error('Use an unchanged plain text editor without styled or embedded content')
-  if (args.text === text) return { changed: false, editorMatches: true, nodeId, text }
+  if (args.text === text) return { ...page, changed: false, editorMatches: true, nodeId, text }
   let inputSeen = false
   const record = (e) => {
     if (
@@ -370,7 +435,8 @@ export async function editorOperation({ path, method, args = {} }) {
   await new Promise((resolve) => setTimeout(resolve, 180))
   checkPage()
   const actual = el.isConnected ? visible() : null
-  const editorMatches = !!accepted && inputSeen && actual === args.text
+  const editorMatches =
+    !!accepted && inputSeen && actual === args.text && renderedTarget() === renderedId
   return {
     ...page,
     nodeId,
