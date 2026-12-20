@@ -1,60 +1,77 @@
-import { snapshot } from './file-snapshot.mjs'
-import { blendPanel, completePaint, blendInput, blendModes, blendOps } from './paint.mjs'
-import { projectLinks, componentLink } from './component-links.mjs'
-import { desktopActivity } from './desktop-activity.mjs'
-import { shaderPanel, shaderJSX } from './shader.mjs'
-import { registerShader } from './shader-batch.mjs'
-import { shaderGallery, shaderSteps, buildShader } from './shader-insert.mjs'
-import { registerSearch, searchObservations } from './desktop-search.mjs'
-import { registerNodeReads, batchResult, exportLibraryComponent } from './desktop-batch.mjs'
-import { registerStyles } from './batch-styles.mjs'
-import { registerTextBatch, inputUnicode } from './batch-text.mjs'
-import { inlineInput } from './inline-insert.mjs'
-import { lineInput } from './lines-insert.mjs'
-import { ambiguousLines } from './line-review.mjs'
-import { insertFontInput } from './font-insert.mjs'
-import { checkFontReview, fontReview, fontRow } from './font-edit.mjs'
-import { registerLayerOps } from './layer-ops.mjs'
-import { registerArtboard } from './artboard.mjs'
-import { branchRanges, registerBranches } from './branch.mjs'
-import { registerInspection, inspectionHistory, inspectionInput } from './inspection.mjs'
-import { bindInsertion, recheckInsertion } from './inspection-insert.mjs'
-import { imagePanel, imageSelection, inspectorImage, registerDesktopImage } from './fill-image.mjs'
-import { commentPanel, guardCommentMode, registerComments } from './comments.mjs'
-import { guide, guideDescription, guideShape } from './guide-topics.mjs'
+import { snapshot } from './src/desktop/file-snapshot.mjs'
+import { blendPanel, completePaint, blendInput, blendModes, blendOps } from './src/design/paint.mjs'
+import { projectLinks, componentLink } from './src/export/component-links.mjs'
+import { desktopActivity } from './src/desktop/desktop-activity.mjs'
+import { shaderPanel, shaderJSX } from './src/design/shader.mjs'
+import { registerShader } from './src/desktop/shader-batch.mjs'
+import { shaderGallery, shaderSteps, buildShader } from './src/desktop/shader-insert.mjs'
+import { registerSearch, searchObservations } from './src/desktop/desktop-search.mjs'
+import {
+  registerNodeReads,
+  batchResult,
+  exportLibraryComponent,
+} from './src/desktop/desktop-batch.mjs'
+import { registerStyles } from './src/desktop/batch-styles.mjs'
+import { registerTextBatch, inputUnicode } from './src/desktop/batch-text.mjs'
+import { inlineInput } from './src/desktop/inline-insert.mjs'
+import { lineInput } from './src/desktop/lines-insert.mjs'
+import { ambiguousLines } from './src/design/line-review.mjs'
+import { insertFontInput } from './src/desktop/font-insert.mjs'
+import { checkFontReview, fontReview, fontRow } from './src/desktop/font-edit.mjs'
+import { registerLayerOps } from './src/desktop/layer-ops.mjs'
+import { registerArtboard } from './src/desktop/artboard.mjs'
+import { branchRanges, registerBranches } from './src/desktop/branch.mjs'
+import {
+  registerInspection,
+  inspectionHistory,
+  inspectionInput,
+} from './src/desktop/inspection.mjs'
+import { bindInsertion, recheckInsertion } from './src/desktop/inspection-insert.mjs'
+import {
+  imagePanel,
+  imageSelection,
+  inspectorImage,
+  registerDesktopImage,
+} from './src/export/fill-image.mjs'
+import { commentPanel, guardCommentMode, registerComments } from './src/desktop/comments.mjs'
+import { guide, guideDescription, guideShape } from './src/server/guide-topics.mjs'
 import {
   bindLibrary,
   buildInstance,
   registerInstance,
   instanceJSX,
   insertPlan,
-} from './instance.mjs'
-import { registerPageOrder } from './page-order.mjs'
-import { pageMenu, pageBindings, registerPageEdits } from './page-edits.mjs'
-import { literalKey, textChords } from './text-key.mjs'
-import { editorInfo, wholeTextActions } from './text-update.mjs'
-import { activeSurface, registerWorkspace } from './workspace-tabs.mjs'
-import { resourceSession, resourceTitle, guardResourceEditing } from './workspace-resources.mjs'
-import { panels, registerPanels } from './panels.mjs'
-import { exportPanel, registerExport } from './native-export.mjs'
-import { inspectorPatch } from './jsx.mjs'
-import { inspectorPlan } from './inspector.mjs'
-import { visibleTree } from './observed-layers.mjs'
-import { observedJSX, observedStyle } from './observed-markup.mjs'
+} from './src/desktop/instance.mjs'
+import { registerPageOrder } from './src/desktop/page-order.mjs'
+import { pageMenu, pageBindings, registerPageEdits } from './src/desktop/page-edits.mjs'
+import { literalKey, textChords } from './src/design/text-key.mjs'
+import { editorInfo, wholeTextActions } from './src/design/text-update.mjs'
+import { activeSurface, registerWorkspace } from './src/desktop/workspace-tabs.mjs'
+import {
+  resourceSession,
+  resourceTitle,
+  guardResourceEditing,
+} from './src/desktop/workspace-resources.mjs'
+import { panels, registerPanels } from './src/desktop/panels.mjs'
+import { exportPanel, registerExport } from './src/export/native-export.mjs'
+import { inspectorPatch } from './src/server/jsx.mjs'
+import { inspectorPlan } from './src/desktop/inspector.mjs'
+import { visibleTree } from './src/desktop/observed-layers.mjs'
+import { observedJSX, observedStyle } from './src/export/observed-markup.mjs'
 import {
   compileComponent,
   buildComponent,
   removeCreatedInstance,
   componentExport,
   componentReadback,
-} from './component-code.mjs'
-import { componentPanel, registerComponents } from './component-panel.mjs'
-import { compileInsert, compileChildren, buildTree } from './insert.mjs'
-import { insertTarget, buildChildren } from './child-insert.mjs'
-import { replacementInput, replacementTarget } from './replace-children.mjs'
-import { confirmation } from './delete-nodes.mjs'
+} from './src/export/component-code.mjs'
+import { componentPanel, registerComponents } from './src/desktop/component-panel.mjs'
+import { compileInsert, compileChildren, buildTree } from './src/desktop/insert.mjs'
+import { insertTarget, buildChildren } from './src/desktop/child-insert.mjs'
+import { replacementInput, replacementTarget } from './src/desktop/replace-children.mjs'
+import { confirmation } from './src/desktop/delete-nodes.mjs'
 import { randomUUID } from 'node:crypto'
-import { nodeReferences, idSchema } from './node-id.mjs'
+import { nodeReferences, idSchema } from './src/design/node-id.mjs'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'

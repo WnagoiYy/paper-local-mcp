@@ -39,7 +39,7 @@ await call('set_text_content', { ...edit, prepareOnly: true })
 
 ~~~js
 import { openDesktop } from './desktop.mjs'
-import { windowsAdapter } from './windows-text.mjs'
+import { windowsAdapter } from './src/windows/windows-text.mjs'
 
 const session = await openDesktop(driver, paperWindow, { windowsText: windowsAdapter() })
 ~~~
@@ -74,7 +74,7 @@ const plan = await session.call('plan_insert', {
 
 原生程序通过 Windows UI Automation 核对选区范围、编辑器、设计地址和前台进程。校验通过后用一组 [Unicode 键盘事件](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-keybdinput) 发送正文。[SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) 返回的事件数量不能证明 Paper 已保存。程序只重试回读，不会重复发送。
 
-`npm run test:windows-text` 使用不含桌面输入实现的模拟画布，并从 Node 启动独立 .NET 测试进程，核对 UTF-8 正文、预览、回读和过期拒绝。`node --test windows-text.test.mjs` 检查 MCP 调用、预览和隔离规则。两项测试都不会向桌面输入文字。
+`npm run test:windows-text` 使用不含桌面输入实现的模拟画布，并从 Node 启动独立 .NET 测试进程，核对 UTF-8 正文、预览、回读和过期拒绝。`node --test tests/windows-text.test.mjs` 检查 MCP 调用、预览和隔离规则。两项测试都不会向桌面输入文字。
 
 ## 仍需真机验证
 

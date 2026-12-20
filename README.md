@@ -40,6 +40,13 @@ Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，�
 
 命令行版本将草稿和导出文件放在用户目录的 `.paper-local-mcp` 中。直接运行源码 `node server.mjs` 会保留项目目录中的旧存储位置。可通过 PAPER_LOCAL_DB 和 PAPER_EXPORT_DIR 自定义路径。
 
+## 源码目录
+
+- `src/server/` 负责本地草稿和服务注册，`src/design/` 放节点、文字和样式处理。
+- `src/web/` 负责网页连接，`browser/` 是可以单独加载的扩展。
+- `src/windows/` 和 `src/desktop/` 分别负责 Windows 服务和桌面适配器，`src/export/` 负责代码和文件导出。
+- `tests/` 放 Node 测试，`scripts/` 放校验工具。使用 `npm test` 和 `npm run verify` 检查项目。
+
 ## 功能范围
 
 本机服务 paper_local 独立启动。按需读取，不运行常驻文档观察器。

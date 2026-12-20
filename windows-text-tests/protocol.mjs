@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { windowsText } from '../windows-text.mjs'
+import { windowsText } from '../src/windows/windows-text.mjs'
 
 // The simulated assembly only links the wire protocol, validation and packet
 // encoding. It has no desktop dependencies, even when run on Windows.

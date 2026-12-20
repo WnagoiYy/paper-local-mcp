@@ -1,6 +1,6 @@
-import { makeServer } from '../draft-tools.mjs'
-import { serve } from '../independent.mjs'
-import { windowsText } from '../windows-text.mjs'
+import { makeServer } from '../src/server/draft-tools.mjs'
+import { serve } from '../src/server/independent.mjs'
+import { windowsText } from '../src/windows/windows-text.mjs'
 
 // Standard SDK stdio loop, isolated in-memory Paper canvas. No Windows adapter.
 process.env.PAPER_LOCAL_DB = ':memory:'

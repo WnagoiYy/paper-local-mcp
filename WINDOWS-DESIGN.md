@@ -12,7 +12,7 @@
 npm run build:windows-design
 npm run build:windows-text
 npm run test:windows-design
-node --test windows-design.test.mjs windows-text.test.mjs
+node --test tests/windows-design.test.mjs tests/windows-text.test.mjs
 ~~~
 
 只读配置示例。项目移动后更新文件路径。

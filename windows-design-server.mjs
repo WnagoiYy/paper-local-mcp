@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
-import { designServer } from './windows-design.mjs'
+import { designServer } from './src/windows/windows-design.mjs'
 const args = process.argv.slice(2)
 if (args.some((arg) => !['--allow-styles', '--windows-text', '--read-text'].includes(arg)))
   throw Error('Only --allow-styles, --read-text and --windows-text are supported')
@@ -40,7 +40,7 @@ function send(request) {
 }
 const textAdapter =
   textWritable || args.includes('--read-text')
-    ? (await import('./windows-text.mjs')).windowsAdapter()
+    ? (await import('./src/windows/windows-text.mjs')).windowsAdapter()
     : undefined
 await designServer(send, {
   writable: args.includes('--allow-styles'),

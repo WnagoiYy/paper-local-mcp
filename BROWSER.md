@@ -23,7 +23,7 @@
 
 ~~~powershell
 $env:PAPER_PUBLIC_TEST = '1'
-node --test public-page.test.mjs
+node --test tests/public-page.test.mjs
 ~~~
 
 ## 按 ID 查询
@@ -53,4 +53,4 @@ node --test public-page.test.mjs
 
 服务启动时不开端口。browser_connect 临时绑定 127.0.0.1 的随机端口，接受单个扩展会话。连接最长 15 分钟，保活消息不读取页面。网页切换和超时会阻止后续写入。请只在可信本机使用。
 
-运行 `node --test browser.test.mjs` 验证 stdio、配对与离线编辑。测试拦截全部网页请求，在离线 Edge 中用合成 HTML 验证空元素和 br 占位、中文多行往返、emoji、纯文本转义、撤销、富文本拒绝和选区变化。测试检查复制、剪切和粘贴事件均未触发。通过模拟扩展端的 WebSocket 客户端调用编辑函数，不安装扩展，不接触实际 Paper 账户。浏览器的 insertText 实现可能因版本或富文本编辑器而异。
+运行 `node --test tests/browser.test.mjs` 验证 stdio、配对与离线编辑。测试拦截全部网页请求，在离线 Edge 中用合成 HTML 验证空元素和 br 占位、中文多行往返、emoji、纯文本转义、撤销、富文本拒绝和选区变化。测试检查复制、剪切和粘贴事件均未触发。通过模拟扩展端的 WebSocket 客户端调用编辑函数，不安装扩展，不接触实际 Paper 账户。浏览器的 insertText 实现可能因版本或富文本编辑器而异。

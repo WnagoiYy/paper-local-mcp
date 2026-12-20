@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { fileURLToPath } from 'node:url'
+import { publicReader } from '../src/web/public-page.mjs'
+import { invoke } from '../client.mjs'
+const fileId = '01M9XS72MBY0PWN3VYW0WG7GQT',
+  pageId = 'Pa1'
+const url = 'https://app.paper.design/file/' + fileId + '/' + pageId
+test('public reader pins its URL, rejects writes and never launches on invalid requests', async () => {
+  for (const invalid of [
+    url + '?a',
+    url + '/other',
+    url + '#fragment',
+    url.replace('https', 'http'),
+    url.replace('app.paper.design', 'other.invalid'),
+    url + '\n',
+  ]) {
+    assert.throws(() => publicReader(invalid), /Expected/)
+  }
+  let launches = 0
+  const reader = publicReader(url, () => {
+    launches++
+    throw Error('unexpected launch')
+  })
+  await assert.rejects(reader.send('set_text_content', {}), /unavailable/)
+  await assert.rejects(reader.send('get_node_info', { fileId: 'other' }), /differs/)
+  await assert.rejects(reader.send('get_children', { pageId: 'other' }), /differs/)
+  await reader.close()
+  await assert.rejects(reader.send('get_basic_info'), /unavailable/)
+  assert.equal(launches, 0)
+})
+test('public reader shares one renderer and closes it with the session', async () => {
+  let launches = 0,
+    closed = 0
+  const reader = publicReader(url, async () => {
+    launches++
+    return {
+      newPage: async () => ({
+        route: async () => {},
+        goto: async (u) => assert.equal(u, url),
+        waitForSelector: async () => {},
+        isClosed: () => false,
+        evaluate: async (_, message) => message.path,
+      }),
+      close: async () => {
+        closed++
+      },
+    }
+  })
+  const paths = await Promise.all([
+    reader.send('get_basic_info'),
+    reader.send('get_children', { fileId, nodeIds: ['a'] }),
+  ])
+  assert.deepEqual(paths, [new URL(url).pathname, new URL(url).pathname])
+  assert.equal(launches, 1)
+  await reader.close()
+  assert.equal(closed, 1)
+})
+test(
+  'public Paper sample through stdio, opt in to external network access',
+  { skip: process.env.PAPER_PUBLIC_TEST !== '1', timeout: 65000 },
+  async () => {
+    const c = new Client({ name: 'public-page-check', version: '1' })
+    await c.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [fileURLToPath(new URL('../cli.mjs', import.meta.url)), '--public-page', url],
+      }),
+    )
+    try {
+      const names = (await c.listTools()).tools.map((t) => t.name)
+      assert.ok(!names.includes('browser_connect') && !names.includes('set_text_content'))
+      const call = (name, a = {}) => invoke(c, name, { fileId, pageId, ...a })
+      const info = await call('get_basic_info')
+      assert.ok(info.hierarchyAvailable && info.observedNodeCount > 0)
+      const found = await call('find_nodes', { textValue: '*library*' })
+      const first = found.nodes.find((n) => n.parentId && n.id.includes('.'))
+      assert.ok(first)
+      const parent = { nodeIds: [first.parentId] },
+        leaf = { nodeIds: [first.id] }
+      const child = await call('get_children', parent)
+      assert.ok(child.parents[0].children.some((r) => r.id === first.id))
+      const detail = await call('get_node_info', leaf)
+      const css = await call('get_computed_styles', leaf)
+      const tree = await call('get_tree_summary', { ...parent, depth: 1 })
+      assert.ok(tree.summaries[0].children.some((n) => n.id === first.id))
+      assert.match(detail.nodes[0].textContent, /library/i)
+      assert.match(css.nodes[0].styles.fontSize, /px$/)
+      assert.equal(child.complete, false)
+    } finally {
+      await c.close()
+    }
+  },
+)

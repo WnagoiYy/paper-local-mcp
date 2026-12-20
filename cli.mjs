@@ -19,11 +19,11 @@ else if (
 ) {
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js')
   const { StdioServerTransport } = await import('@modelcontextprotocol/sdk/server/stdio.js')
-  const { registerBrowser } = await import('./browser-bridge.mjs')
+  const { registerBrowser } = await import('./src/web/browser-bridge.mjs')
   const server = new McpServer({ name: 'paper-local-browser', version })
   const reader =
     args[0] === '--public-page'
-      ? (await import('./public-page.mjs')).publicReader(args[1])
+      ? (await import('./src/web/public-page.mjs')).publicReader(args[1])
       : undefined
   const bridge = registerBrowser(server, { standalone: true, reader })
   const transport = new StdioServerTransport()
