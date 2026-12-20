@@ -136,9 +136,12 @@ internal static class Program
                     Regex.IsMatch(raw, @"\A(?:[0-9a-fA-F]{6}|-?[0-9]{1,8}(?:\.[0-9]{1,8})?%?|Fit|Fill|Mixed|－)\z"))
                 {
                     value = raw;
-                    writable = !background && c.IsEnabled && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false;
                 }
-                if (role == "ComboBox") targets.Add(key, e);
+                if (value != null && c.IsEnabled && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false)
+                {
+                    targets.Add(key, e);
+                    writable = !background;
+                }
                 rows.Add(new(role, name, value, writable, key,
                     e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true) is true,
                     role == "TreeItem" ? parent : null, role == "TreeItem" ? tree : null,
@@ -169,7 +172,8 @@ internal static class Program
             Check(Url() == url && !process.HasExited && PaperWindow(expected) == handle &&
                 Automation.Compare(doc,CurrentDocument()) && !root.Current.IsOffscreen && Inside(root, doc) && Inside(doc, window));
             Check(windowDpi == GetDpiForWindow(handle));
-            return new { status = "observed", stamp, view, canvas, windowDpi, cameraBounds };
+            var previewTargets = Inspector.PreviewTargets(rows.Select(r => r with { Writable = targets.ContainsKey(r.Key) }).ToList());
+            return new { status = "observed", stamp, view, canvas, windowDpi, cameraBounds, previewTargets };
         }
         void Fresh()
         {
@@ -190,7 +194,7 @@ internal static class Program
         var target = targets[before.Key];
         var writer = (ValuePattern)target.GetCurrentPattern(ValuePattern.Pattern);
         Check(!target.Current.IsOffscreen && target.Current.IsEnabled && target.Current.Name == before.Name && Key(target) == before.Key
-            && writer.Current.Value == before.Value && Inside(target, root));
+            && !writer.Current.IsReadOnly && writer.Current.Value == before.Value && Inside(target, root));
         Fresh();
         var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         Check(request.Deadline > now && request.Deadline <= now + 45000);

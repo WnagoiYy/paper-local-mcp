@@ -26,7 +26,20 @@ Reject(rows, "Outline", "00FF00");
 Reject(rows.Append(Label("Fill")).ToList(), "Fill", "00FF00");
 Reject(rows.Where(r => r.Name != "Remove flex").ToList(), "Gap", "4");
 Reject(rows.Where(r => r.Key != "alpha").ToList(), "FillOpacity", "90");
-Console.WriteLine("11 native inspector targets and invalid, read-only, duplicate and missing control cases passed");
+var coords = rows.Concat(new[] {
+    Label("", "Group"), Label("X"), new Row("Edit", "", "373", true, "left", false),
+    Label("", "Group"), Label("Y"), new Row("Edit", "", "-87", true, "top", false)
+}).ToList();
+if (Inspector.Resolve(coords, "Y", "-88.5").Key != "top" || Inspector.Resolve(coords,"X","100000").Key != "left")
+    throw new Exception("Wrong coordinate control");
+if (Inspector.PreviewTargets(coords).Count != 13) throw new Exception("Missing preview target");
+Reject(coords, "X", "100000.1");
+Reject(coords, "Y", "-100001");
+Reject(coords, "Y", "-1px");
+Reject(coords.Append(Label("X")).ToList(), "Y", "0");
+Reject(coords.Where(r => r.Key != "top").ToList(), "X", "0");
+Reject(coords.Select(r => r.Key == "left" ? r with { Writable = false } : r).ToList(), "X", "0");
+Console.WriteLine("13 native inspector targets and invalid, read-only, duplicate and missing control cases passed");
 static void Reject(List<Row> rows, string field, string value)
 {
     try { Inspector.Resolve(rows, field, value); }

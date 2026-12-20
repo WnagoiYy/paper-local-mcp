@@ -115,6 +115,10 @@ find_nodes 的 namePattern 用 * 匹配可见图层名。结果最多返回 100 
 
 ## 样式
 
+在 `--background-read` 中，可向 get_selection 传入 `{"previewStyles":{"left":374,"top":"-88px","opacity":0.95}}`。返回的 stylePreview.changes 列出原值、目标值和是否相同。服务核对系统报告的控件可编辑状态，以及原生适配器和 JavaScript 解析器是否定位到同一字段。预览不会发出输入，也无法确认 Paper 会接受或保存修改。此模式不注册 update_styles。
+
+在 `--allow-styles` 中，update_styles 支持用 left、top 设置面板的 X、Y。坐标允许 -100000 到 100000 像素，最多六位小数。需要同时识别连续的 X、Y 输入组。坐标沿用面板的参考系，嵌套图层可能相对父级定位。此操作不会改变父级或图层顺序。
+
 1. 在测试稿选中单个普通图层，展开页面、图层列表和 Design 属性面板，关闭菜单和输入框。用 get_selection 取得 fileId 和 nodeIds。没有有效引用时检查面板、焦点和是否混选。
 2. 用同一组 fileId 和 nodeIds 调用 get_node_info 或 get_computed_styles。宽高返回像素值，CSS 透明度为 0 到 1。
 3. 启用样式写入后，可按下例预览。实际调用需换成本次返回的引用。确认后去掉 prepareOnly 再调用。每次仅针对一个选区。一次可传多项样式。所有字段先预检，逐项写入并复读。若中途停止，已修改的字段不会回滚，检查 completed 和 pending。

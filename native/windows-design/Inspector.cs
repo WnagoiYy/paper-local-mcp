@@ -9,6 +9,17 @@ internal record Row(string Role, string Name, string? Value, bool Writable, stri
 internal static class Inspector
 {
     static void Require(bool ok) { if (!ok) throw new InvalidOperationException(); }
+    public static Dictionary<string,string> PreviewTargets(List<Row> rows)
+    {
+        var targets = new Dictionary<string,string>();
+        foreach (var name in new[] { "X", "Y", "Width", "Height", "Opacity", "Fill", "FillOpacity",
+            "BorderRadius", "Gap", "PaddingX", "PaddingY", "FontSize", "LineHeight" })
+        {
+            try { targets[name] = Resolve(rows, name, name == "Fill" ? "000000" : "1").Key; }
+            catch (InvalidOperationException) { /* Missing or ambiguous control. */ }
+        }
+        return targets;
+    }
     static bool Numeric(Row row) => Regex.IsMatch(row.Value ?? "", @"\A[0-9]+(?:\.[0-9]+)?\z");
     public static Row Resolve(List<Row> rows, string field, string value)
     {
@@ -28,6 +39,22 @@ internal static class Inspector
         Row target;
         switch (field)
         {
+            case "X":
+            case "Y":
+                Row Axis(string label)
+                {
+                    var header = controls.Single(r => r.Role == "Text" && r.Name == label);
+                    var i = Array.IndexOf(controls, header);
+                    Require(i > 0 && controls[i - 1].Role == "Group" && i + 1 < controls.Length);
+                    var edit = controls[i + 1];
+                    Require(edit.Role == "Edit" && edit.Name == "" && Regex.IsMatch(edit.Value ?? "", @"\A-?[0-9]{1,8}(?:\.[0-9]{1,8})?\z"));
+                    return edit;
+                }
+                var x = Axis("X");
+                var y = Axis("Y");
+                Require(Array.IndexOf(controls, y) == Array.IndexOf(controls, x) + 3);
+                target = field == "X" ? x : y;
+                break;
             case "Width":
             case "Height":
             case "Opacity":
@@ -60,6 +87,12 @@ internal static class Inspector
             default: throw new InvalidOperationException();
         }
         Require(target.Writable && rows.Count(r => r.Key == target.Key) == 1);
+        if (field is "X" or "Y")
+        {
+            Require(Regex.IsMatch(value, @"\A-?[0-9]{1,6}(?:\.[0-9]{1,6})?\z"));
+            Require(decimal.Parse(value, CultureInfo.InvariantCulture) is >= -100000 and <= 100000);
+            return target;
+        }
         if (field == "Fill")
         {
             Require(Regex.IsMatch(value, @"\A[0-9a-fA-F]{6}\z"));

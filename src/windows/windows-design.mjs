@@ -263,6 +263,7 @@ export function designServer(
   const inspect = async () => {
     const packet = await send({ op: 'inspect', ...(requestedFile && { fileId: requestedFile }) })
     const result = surface(packet)
+    if (background) result.previewTargets = packet.previewTargets ?? {}
     if (background || writable) {
       result.canvas = packet.canvas
       result.cameraBounds = packet.cameraBounds
@@ -378,7 +379,10 @@ export function designServer(
     tool(
       name,
       (background
-        ? 'Read the active design tab or pass fileId from list_resources. Use canvasRoots for nested accessibility data and visibleLayers for sidebar labels. Read-only.'
+        ? 'Read the active design tab or pass fileId from list_resources. Use canvasRoots for nested accessibility data and visibleLayers for sidebar labels. Read-only.' +
+          (name === 'get_selection'
+            ? ' Pass previewStyles to validate inspector fields without sending input. This cannot confirm acceptance or persistence.'
+            : '')
         : 'Read visible pages, layers and inspector in the foreground Paper file. get_selection issues one short-lived local reference when the selection is eligible.') +
         (textAdapter && name === 'get_selection'
           ? ' Pass textEditor:true for one fully selected line of text.'
@@ -387,6 +391,7 @@ export function designServer(
         fileId: fileId.optional(),
         pageId: pageId.optional(),
         ...(name === 'get_selection' && {
+          ...(background && { previewStyles: styles.optional() }),
           textEditor: (textAdapter ? z.boolean() : z.literal(false)).optional(),
         }),
       },
@@ -407,9 +412,19 @@ export function designServer(
           ticket = issue(s)
           if (background) ticket.canvasCandidate = canvas.selection(s)
         }
+        let stylePreview
+        if (background && a.previewStyles) {
+          check(ticket, 'An eligible selection is required for style preview')
+          stylePreview = {
+            ...stylePlan(s, ticket, a.previewStyles, s.previewTargets),
+            inputSent: false,
+            verified: false,
+          }
+        }
         const catalog = search.catalog(s)
         return {
           ...s.data,
+          stylePreview,
           ...(background && {
             ...canvas.info(s),
             scope:
@@ -661,7 +676,7 @@ export function designServer(
   if (writable)
     tool(
       'update_styles',
-      'Update one selected layer with dimensions, opacity, solid paint, typography, radius or Flex spacing. Preview with prepareOnly. Partial changes can remain. After a verified write use selection.nodeIds for the next read or edit when returned.',
+      'Update one selected layer with left/top inspector coordinates, dimensions, opacity, solid paint, typography, radius or Flex spacing. Preview with prepareOnly. Partial changes can remain. After a verified write use selection.nodeIds for the next read or edit when returned.',
       {
         fileId,
         updates: z.array(z.object({ nodeIds, styles }).strict()).length(1),

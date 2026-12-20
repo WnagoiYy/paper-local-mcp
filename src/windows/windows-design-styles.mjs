@@ -12,6 +12,8 @@ export const styles = z
       [
         'width',
         'height',
+        'left',
+        'top',
         'opacity',
         'backgroundColor',
         'color',
@@ -30,21 +32,30 @@ const check = (ok, message) => {
   if (!ok) throw Error(message)
 }
 const matches = (property, raw) =>
-  property === 'fill'
-    ? /^[a-f0-9]{6}$/i.test(raw)
-    : /^\d+(\.\d+)?%?$/.test(raw) &&
-      (!raw.endsWith('%') || ['opacity', 'fillOpacity'].includes(property))
-export function stylePlan(s, ref, input) {
+  property === 'x' || property === 'y'
+    ? /^-?\d+(?:\.\d+)?$/.test(raw)
+    : property === 'fill'
+      ? /^[a-f0-9]{6}$/i.test(raw)
+      : /^\d+(\.\d+)?%?$/.test(raw) &&
+        (!raw.endsWith('%') || ['opacity', 'fillOpacity'].includes(property))
+export function stylePlan(s, ref, input, previewTargets) {
   const props = s.data.props
   const fields = completePaint(toFields(input, !!props.fontSize), props.fillOpacity)
   const changes = fields.map(({ property, value }) => {
     const field = s.fields[property]
     check(
-      field?.writable && matches(property, field.value),
+      field &&
+        (previewTargets
+          ? previewTargets[property[0].toUpperCase() + property.slice(1)] === field.key
+          : field.writable) &&
+        matches(property, field.value),
       'Unavailable editable Design field: ' + property,
     )
     const desired = validatedValue(property, value)
-    if (property !== 'fill') check(/^\d{1,4}(?:\.\d{1,6})?$/.test(desired), 'Unsupported precision')
+    if (property === 'x' || property === 'y')
+      check(/^-?\d{1,6}(?:\.\d{1,6})?$/.test(desired), 'Unsupported precision')
+    else if (property !== 'fill')
+      check(/^\d{1,4}(?:\.\d{1,6})?$/.test(desired), 'Unsupported precision')
     return {
       property,
       before: field.value,

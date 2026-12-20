@@ -411,6 +411,58 @@ test('one session can switch between selected styles and Unicode text, invalidat
 function extra(role, name, value = null, selected = false) {
   return { role, name, value, key: crypto.randomUUID(), writable: false, selected }
 }
+test('coordinate patches require paired inspector fields and support signed CSS pixels', async (t) => {
+  const X = { ...extra('Edit', '', '373'), writable: true }
+  const Y = { ...extra('Edit', '', '-87'), writable: true }
+  const inspector = [
+    extra('Group', ''),
+    extra('Text', 'X'),
+    X,
+    extra('Group', ''),
+    extra('Text', 'Y'),
+    Y,
+  ]
+  const { update, sent } = await open(t, { inspector, controls: { X, Y } })
+  await assert.rejects(update({ left: 100001 }))
+  await assert.rejects(update({ top: '-1%' }))
+  assert.equal((await update({ left: 374, top: '-88.5px' }, true)).inputSent, false)
+  assert.equal(sent.length, 0)
+  const result = await update({ left: 374, top: '-88.5px' })
+  assert.equal(result.verified, true)
+  assert.deepEqual(
+    result.completed.map((c) => c.observed),
+    ['374', '-88.5'],
+  )
+  const duplicate = await open(t, { inspector: [...inspector, extra('Text', 'X')] })
+  await assert.rejects(duplicate.update({ top: 2 }))
+  assert.equal(duplicate.sent.length, 0)
+})
+test('background preview checks native field keys without granting writes', async (t) => {
+  const X = extra('Edit', '', '373'),
+    Y = extra('Edit', '', '-87')
+  const inspector = [
+    extra('Group', ''),
+    extra('Text', 'X'),
+    X,
+    extra('Group', ''),
+    extra('Text', 'Y'),
+    Y,
+  ]
+  const { state, c, sent } = await open(t, { background: true, inspector })
+  const request = { previewStyles: { left: 374, top: -88 } }
+  await assert.rejects(c('get_selection', request))
+  state.previewTargets = { X: X.key, Y: X.key }
+  await assert.rejects(c('get_selection', request))
+  state.previewTargets.Y = Y.key
+  const preview = await c('get_selection', request)
+  assert.equal(preview.writable, false)
+  assert.equal(preview.stylePreview.inputSent, false)
+  assert.deepEqual(
+    preview.stylePreview.changes.map((ch) => ch.desired),
+    ['374', '-88'],
+  )
+  assert.equal(sent.length, 0)
+})
 test('duplicate labels have separate read-only references. No name-to-text or style inference', async (t) => {
   const { c, state, sent, expire } = await open(t)
   state.view.rows.splice(5, 0, extra('Text', 'Aa'), extra('Text', 'Card'), extra('Text', 'Cart'))

@@ -25,6 +25,7 @@ export function instanceHeader(rows) {
 // only interpret inspector sections after the end of the layer list.
 export function inspectorExtras(rows, fields = {}) {
   const props = {}
+  const coordinates = {}
   for (const axis of ['X', 'Y']) {
     const matches = rows.flatMap((r, i) =>
       r.role === 'Text' && r.name === axis ? [rows[i + 1]] : [],
@@ -33,9 +34,21 @@ export function inspectorExtras(rows, fields = {}) {
       matches.length === 1 &&
       matches[0]?.role === 'Edit' &&
       /^-?\d+(?:\.\d+)?$/.test(matches[0].value)
-    )
+    ) {
       props[axis.toLowerCase()] = matches[0].value
+      coordinates[axis.toLowerCase()] = matches[0]
+    }
   }
+  const x = rows.indexOf(coordinates.x)
+  if (
+    x >= 2 &&
+    rows.indexOf(coordinates.y) === x + 3 &&
+    rows[x - 2].role === 'Group' &&
+    rows[x + 1].role === 'Group' &&
+    coordinates.x.name === '' &&
+    coordinates.y.name === ''
+  )
+    Object.assign(fields, coordinates)
   const sections = (role, label) => {
     const indices = rows.flatMap((r, i) => (r.role === role && r.name === label ? [i] : []))
     if (indices.length !== 1) return []

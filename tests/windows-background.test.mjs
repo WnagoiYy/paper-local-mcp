@@ -177,7 +177,9 @@ test(
       )
       const found = await call('find_nodes', { ...target, namePattern: '*' })
       if (!info.visibleLayers.length) continue
-      const nodeIds = info.visibleLayers.map((n) => n.nodeId)
+      // Layout rendering can outlast the earlier get_basic_info row references.
+      const nodeIds = found.nodes.map((n) => n.nodeId)
+      assert.equal(nodeIds.length, info.visibleLayers.length)
       assert.ok(found.total >= nodeIds.length)
       const result = await call('get_node_info', { fileId, nodeIds })
       assert.deepEqual(
