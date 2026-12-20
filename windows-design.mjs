@@ -1,6 +1,8 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
+import { observedJSX } from './observed-markup.mjs'
+import { exportNodeModule } from './node-module.mjs'
 import { styles, stylePlan, applyStyles } from './windows-design-styles.mjs'
 import {
   inspectorExtras,
@@ -19,6 +21,9 @@ const packet = z.object({
   stamp: z.string().regex(/^[A-F0-9]{64}$/),
   view: z.object({
     session: z.string().regex(/^[A-F0-9]{64}$/),
+    window: z.number().int().positive().safe().optional(),
+    process: z.number().int().positive().optional(),
+    document: z.string().min(1).optional(),
     file: fileId,
     page: pageId,
     anchor: pageId.nullable(),
@@ -84,6 +89,7 @@ function surface(result) {
   )
   return {
     stamp,
+    view,
     fields,
     eligible,
     rows,
@@ -111,7 +117,10 @@ function surface(result) {
     },
   }
 }
-export function designServer(send, { writable = false, now = Date.now, textAdapter } = {}) {
+export function designServer(
+  send,
+  { writable = false, now = Date.now, textAdapter, textWritable = false } = {},
+) {
   const server = new McpServer({ name: 'paper-windows-design', version: '0.1.0' })
   let ticket,
     textTicket,
@@ -124,7 +133,7 @@ export function designServer(send, { writable = false, now = Date.now, textAdapt
     const data = JSON.parse((await textAdapter.call(name, a)).content[0].text)
     if (name === 'get_selection') {
       textTicket = data.nodeId
-      return { ...data, nodeIds: [data.nodeId] }
+      return { ...data, nodeIds: [data.nodeId], writable: textWritable }
     }
     return data
   }
@@ -140,6 +149,20 @@ export function designServer(send, { writable = false, now = Date.now, textAdapt
     })
   }
   const inspect = async () => surface(await send({ op: 'inspect' }))
+  async function textObservation(file, id) {
+    check(
+      textAdapter && id && id === textTicket,
+      'Use get_selection with textEditor:true on a fully selected line first',
+    )
+    const args = { fileId: file, nodeIds: [id] }
+    const first = await textCall('get_node_info', args, id)
+    const s = await inspect().catch(() => undefined)
+    if (!s?.eligible || !s.data.props.fontSize || !textAdapter.matchesInspector?.(id, s.view))
+      return first
+    const data = await textCall('get_node_info', args, id)
+    check(textAdapter.matchesInspector(id, s.view), 'Editor changed during observation')
+    return { ...data, props: s.data.props, styles: computed(s.data.props), name: s.selectedName }
+  }
   const current = async (a) => {
     const ref = ticket
     check(
@@ -194,7 +217,7 @@ export function designServer(send, { writable = false, now = Date.now, textAdapt
         textAdapter && textTicket && id === textTicket,
         'Use get_selection with textEditor:true on a fully selected line first',
       )
-      return textCall('get_node_info', { fileId: a.fileId, nodeIds: [id] }, id)
+      return textObservation(a.fileId, id)
     },
   })
   for (const name of ['get_selection', 'get_basic_info']) {
@@ -207,7 +230,9 @@ export function designServer(send, { writable = false, now = Date.now, textAdapt
       {
         fileId: fileId.optional(),
         pageId: pageId.optional(),
-        ...(textAdapter && name === 'get_selection' && { textEditor: z.boolean().optional() }),
+        ...(name === 'get_selection' && {
+          textEditor: (textAdapter ? z.boolean() : z.literal(false)).optional(),
+        }),
       },
       async (a) => {
         ticket = undefined
@@ -246,10 +271,21 @@ export function designServer(send, { writable = false, now = Date.now, textAdapt
         nodeIds:
           name === 'get_node_info'
             ? z.union([nodeIds, rowIds, ...(textAdapter ? [z.array(textId).length(1)] : [])])
-            : nodeIds,
+            : textAdapter
+              ? z.union([nodeIds, z.array(textId).length(1)])
+              : nodeIds,
       },
       async (a) => {
-        if (a.nodeIds[0].startsWith('wt1.')) return textCall(name, a, a.nodeIds[0])
+        if (a.nodeIds[0].startsWith('wt1.')) {
+          const data = await textObservation(a.fileId, a.nodeIds[0])
+          if (name === 'get_node_info') return data
+          check(data.styles, 'Text and inspector identity could not be confirmed')
+          return {
+            fileId: a.fileId,
+            pageId: data.pageId,
+            nodes: [{ nodeId: data.nodeId, styles: data.styles }],
+          }
+        }
         if (a.nodeIds[0].startsWith('wr1.')) return search.rows(a)
         const { s } = await current(a)
         return {
@@ -273,13 +309,73 @@ export function designServer(send, { writable = false, now = Date.now, textAdapt
     findSchema(fileId, pageId),
     search.find,
   )
-  if (textAdapter) {
+  const designId = nodeIds.element
+  for (const name of ['get_jsx', 'export_jsx']) {
+    const react = name === 'export_jsx'
     tool(
-      'get_jsx',
-      'Read the selected plain line as partial JSX.',
-      { fileId, nodeId: textId, styles: z.literal('inline').optional() },
-      (a) => textCall('get_jsx', a, a.nodeId),
+      name,
+      (react ? 'Export a default React component' : 'Read static JSX') +
+        ' for one foreground selection. Includes only verified inspector values and explicitly selected text. No child, asset or component discovery.' +
+        (textAdapter
+          ? ' Use textEditor:true in get_selection for text content.'
+          : ' Enable --read-text to include a selected line.'),
+      {
+        fileId,
+        nodeId: textAdapter ? z.union([designId, textId]) : designId,
+        styles: z.enum(['inline', 'tailwind']).optional(),
+        ...(!react && {
+          includeRootPositioning: z.boolean().optional(),
+          expandInstances: z.boolean().optional(),
+        }),
+      },
+      async (a) => {
+        check(!a.expandInstances, 'Cannot expand instances through the foreground inspector')
+        let props, layerName, page, text
+        if (a.nodeId.startsWith('wt1.')) {
+          const data = await textObservation(a.fileId, a.nodeId)
+          props = data.props ?? {}
+          page = data.pageId
+          layerName = data.name
+          text = data.nodes[0].textContent
+        } else {
+          const { s } = await current({ fileId: a.fileId, nodeIds: [a.nodeId] })
+          props = s.data.props
+          page = s.data.pageId
+          layerName = s.selectedName
+          check(
+            !s.rows.some((r) => r.role === 'Button' && r.name === 'Font style') || props.fontSize,
+            'Mixed or unknown typography. Select a single text layer.',
+          )
+        }
+        const isText = text != null || !!props.fontSize
+        const row = {
+          type: isText ? 'text' : 'unknown',
+          name: layerName ?? (isText ? 'PaperText' : 'PaperLayer'),
+        }
+        const root = { row, props, style: computed(props), children: [], text }
+        const result = react
+          ? exportNodeModule(root, a.styles)
+          : observedJSX(root, {
+              styles: a.styles,
+              layerNames: !!layerName,
+              includeRootPositioning: a.includeRootPositioning,
+            })
+        return {
+          ...result,
+          fileId: a.fileId,
+          pageId: page,
+          nodeId: a.nodeId,
+          layerName,
+          inspectorVerified: !!props.width,
+          complete: false,
+          descendantsInspected: false,
+          coverage:
+            'Single selection only. Child layers, component definitions, fonts and assets were not recovered. Text requires a confirmed full editor selection.',
+        }
+      },
     )
+  }
+  if (textAdapter && textWritable) {
     tool(
       'set_text_content',
       'Replace one fully selected plain Unicode line. Review with prepareOnly and reopen to verify persistence.',

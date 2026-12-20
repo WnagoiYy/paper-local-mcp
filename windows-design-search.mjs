@@ -8,6 +8,17 @@ import { observedStyle } from './observed-markup.mjs'
 // only interpret inspector sections after the end of the layer list.
 export function inspectorExtras(rows, fields = {}) {
   const props = {}
+  for (const axis of ['X', 'Y']) {
+    const matches = rows.flatMap((r, i) =>
+      r.role === 'Text' && r.name === axis ? [rows[i + 1]] : [],
+    )
+    if (
+      matches.length === 1 &&
+      matches[0]?.role === 'Edit' &&
+      /^-?\d+(?:\.\d+)?$/.test(matches[0].value)
+    )
+      props[axis.toLowerCase()] = matches[0].value
+  }
   const sections = (role, label) => {
     const indices = rows.flatMap((r, i) => (r.role === role && r.name === label ? [i] : []))
     if (indices.length !== 1) return []
@@ -115,18 +126,18 @@ export function windowsSearch({ now, inspect, selection, textInfo }) {
       fail('Supply filters, textValue or namePattern')
     const query = { ...a, filters: paintFilters(a.filters) }
     if (a.textValue !== undefined || a.nodeId?.startsWith('wt1.')) {
-      if (filter || a.namePattern !== undefined)
-        fail('Cannot bind the text editor to inspector styles or a layer name')
       const data = await textInfo(a)
       if (!a.nodeId && a.pageId && data.pageId !== a.pageId) fail('Wrong page')
       const text = data.nodes[0].textContent
-      const hit = matchObserved(query, { text })
+      if (filter && !data.styles) fail('Text and inspector identity could not be confirmed')
+      if (a.namePattern !== undefined && !data.name) fail('Selected layer name unavailable')
+      const hit = matchObserved(query, { text, styles: data.styles, name: data.name })
       return response(
         a.fileId,
         data.pageId,
-        hit ? [{ id: data.nodeId, componentType: 'Text', ...hit }] : [],
+        hit ? [{ id: data.nodeId, name: data.name, componentType: 'Text', ...hit }] : [],
         'Fully selected text editor only',
-        { readText: 1, inspected: 0 },
+        { readText: 1, inspected: data.styles ? 1 : 0 },
       )
     }
     if (a.nodeId?.startsWith('wr1.')) {

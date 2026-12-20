@@ -5,8 +5,11 @@ import { join } from 'node:path'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { designServer } from './windows-design.mjs'
 const args = process.argv.slice(2)
-if (args.some((arg) => !['--allow-styles', '--windows-text'].includes(arg)))
-  throw Error('Only --allow-styles and --windows-text are supported')
+if (args.some((arg) => !['--allow-styles', '--windows-text', '--read-text'].includes(arg)))
+  throw Error('Only --allow-styles, --read-text and --windows-text are supported')
+const textWritable = args.includes('--windows-text')
+if (textWritable && args.includes('--read-text'))
+  throw Error('Choose --read-text or --windows-text')
 if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Requires x64 Windows')
 const dotnet = join(process.env.ProgramFiles, 'dotnet', 'dotnet.exe')
 const dll = fileURLToPath(
@@ -35,9 +38,12 @@ function send(request) {
     child.stdin.end(JSON.stringify(request) + '\n')
   })
 }
-const textAdapter = args.includes('--windows-text')
-  ? (await import('./windows-text.mjs')).windowsAdapter()
-  : undefined
-await designServer(send, { writable: args.includes('--allow-styles'), textAdapter }).connect(
-  new StdioServerTransport(),
-)
+const textAdapter =
+  textWritable || args.includes('--read-text')
+    ? (await import('./windows-text.mjs')).windowsAdapter()
+    : undefined
+await designServer(send, {
+  writable: args.includes('--allow-styles'),
+  textAdapter,
+  textWritable,
+}).connect(new StdioServerTransport())

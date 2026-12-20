@@ -13,7 +13,7 @@ using System.Windows.Automation;
 internal record Request(string Op, string? Stamp, string? Field, string? Value, long? Deadline);
 
 internal record View(string Session, string File, string Page, string? Anchor,
-    string Title, string Focus, List<Row> Rows);
+    string Title, string Focus, List<Row> Rows, long Window, uint Process, string Document);
 internal static class Program
 {
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
@@ -73,6 +73,10 @@ internal static class Program
             var name = c.Name;
             string? value = null;
             bool writable = false;
+            if (role == "Edit" && rows.LastOrDefault() is { Role: "Text", Name: "X" or "Y" }
+                && e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) is string coordinate
+                && Regex.IsMatch(coordinate, @"\A-?[0-9]{1,8}(?:\.[0-9]{1,8})?\z"))
+                value = coordinate;
             if (role == "ComboBox" && e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) is string raw &&
                 Regex.IsMatch(raw, @"\A(?:[0-9a-fA-F]{6}|-?[0-9]{1,8}(?:\.[0-9]{1,8})?%?|Fit|Fill|Mixed|－)\z"))
             {
@@ -86,7 +90,8 @@ internal static class Program
         }
         var session = Stamp(new { hwnd = handle.ToInt64(), pid, start = process.StartTime.ToFileTimeUtc(), doc = Key(doc), root = Key(root) });
         var view = new View(session, route.Groups[1].Value, route.Groups[2].Value,
-            route.Groups[3].Success ? route.Groups[3].Value : null, doc.Current.Name, Key(focus), rows);
+            route.Groups[3].Success ? route.Groups[3].Value : null, doc.Current.Name, Key(focus), rows,
+            handle.ToInt64(), pid, Key(doc));
         var stamp = Stamp(view);
         void Fresh()
         {

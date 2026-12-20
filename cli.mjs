@@ -6,7 +6,7 @@ const args = process.argv.slice(2)
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
 if (args.includes('--help') || args.includes('-h')) {
   console.log(
-    'paper-local-mcp [--windows-text]\n  Local SQLite drafts. Does not edit Paper automatically.\npaper-local-mcp --windows-design [--allow-styles] [--windows-text]\n  Experimental foreground Paper tools on Windows x64 with .NET 8 Desktop.\npaper-local-mcp --version',
+    'paper-local-mcp [--windows-text]\n  Local SQLite drafts. Does not edit Paper automatically.\npaper-local-mcp --windows-design [--allow-styles] [--read-text | --windows-text]\n  Experimental foreground Paper tools on Windows x64 with .NET 8 Desktop.\npaper-local-mcp --version',
   )
 } else if (args.includes('--version')) console.log(version)
 else if (args.includes('--windows-design')) {

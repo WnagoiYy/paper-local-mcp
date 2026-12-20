@@ -277,6 +277,29 @@ export function windowsText(send, now = Date.now) {
   }
   return {
     replaceSelected,
+    // This check stays inside the host. Never accept UIA identifiers via MCP.
+    matchesInspector(nodeId, view) {
+      const t = current()
+      if (!t || t.nodeId !== nodeId || !view) return false
+      const { s } = t
+      if (
+        s.window !== view.window ||
+        s.process !== view.process ||
+        s.document !== view.document ||
+        s.fileId !== view.file ||
+        s.pageId !== view.page ||
+        s.anchor !== view.anchor
+      )
+        return false
+      const i = view.rows.findIndex((r) => r.role === 'Group' && r.key === s.editor)
+      return (
+        i >= 0 &&
+        view.rows[i + 1]?.role === 'Text' &&
+        view.rows[i + 1].name === s.text &&
+        view.rows[i + 2]?.role === 'Button' &&
+        view.rows.slice(0, i).every((r) => r.role === 'Text')
+      )
+    },
     tool,
     describe,
     matches,

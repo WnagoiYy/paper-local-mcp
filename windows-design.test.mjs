@@ -7,6 +7,10 @@ import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { designServer } from './windows-design.mjs'
 import { windowsText } from './windows-text.mjs'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { transformSync } from '@babel/core'
+import jsxTransform from '@babel/plugin-transform-react-jsx'
 const fileId = 'A'.repeat(26)
 function fixture() {
   let key = 0
@@ -70,7 +74,12 @@ async function open(t, options = {}) {
       if (options.moved) state.view.anchor = 'other'
       return { status: 'sent' }
     },
-    { writable: true, now: () => now, textAdapter: options.textAdapter },
+    {
+      writable: true,
+      now: () => now,
+      textAdapter: options.textAdapter,
+      textWritable: options.textWritable,
+    },
   )
   await server.connect(serverSide)
   await client.connect(clientSide)
@@ -148,10 +157,15 @@ test(
     const hasText = existsSync(
       new URL('./windows-text/bin/Release/net8.0-windows/PaperLocal.Text.dll', import.meta.url),
     )
-    for (const [write, text] of [
+    for (const [write, text, read] of [
       [false, false],
       [true, false],
-      ...(hasText ? [[true, true]] : []),
+      ...(hasText
+        ? [
+            [false, false, true],
+            [true, true],
+          ]
+        : []),
     ]) {
       const client = new Client({ name: 'stdio-test', version: '1' })
       t.after(() => client.close())
@@ -162,6 +176,7 @@ test(
             fileURLToPath(new URL('./windows-design-server.mjs', import.meta.url)),
             ...(write ? ['--allow-styles'] : []),
             ...(text ? ['--windows-text'] : []),
+            ...(read ? ['--read-text'] : []),
           ],
         }),
       )
@@ -172,7 +187,9 @@ test(
         'get_node_info',
         'get_computed_styles',
         'find_nodes',
-        ...(text ? ['get_jsx', 'set_text_content'] : []),
+        'get_jsx',
+        'export_jsx',
+        ...(text ? ['set_text_content'] : []),
         ...(write ? ['update_styles'] : []),
       ])
       await client.close()
@@ -230,7 +247,7 @@ test('one session can switch between selected styles and Unicode text, invalidat
       selection: { ...selection, text: req.text },
     }
   })
-  const { c, update, sent } = await open(t, { textAdapter: adapter })
+  const { c, update, sent } = await open(t, { textAdapter: adapter, textWritable: true })
   const getText = () => c('get_selection', { fileId, textEditor: true })
   const first = await getText()
   const textHit = await c('find_nodes', { fileId, textValue: '海*' })
@@ -429,4 +446,117 @@ test('Flex spacing stops before the adjacent font controls', async (t) => {
   assert.equal(nodes[0].styles.padding, '12px 10px')
   assert.equal(nodes[0].styles.fontSize, '18px')
   assert.equal(nodes[0].styles.lineHeight, '24px')
+})
+test('selected box exports verified position and Tailwind without fabricating a label or children', async (t) => {
+  const inspector = [
+    extra('Text', 'X'),
+    extra('Edit', '', '-15'),
+    extra('Text', 'Y'),
+    extra('Edit', '', '8.5'),
+    extra('Text', 'Radius'),
+    extra('ComboBox', '', '9'),
+  ]
+  const { selection, c, state } = await open(t, { inspector })
+  const args = { fileId, nodeId: selection.nodeIds[0] }
+  const jsx = await c('get_jsx', { ...args, includeRootPositioning: true })
+  assert.match(jsx.jsx, /"left":"-15px"/)
+  assert.match(jsx.jsx, /"top":"8.5px"/)
+  assert.doesNotMatch(jsx.jsx, /Card|layer-name/)
+  assert.equal(jsx.descendantsInspected, false)
+  const react = await c('export_jsx', { ...args, styles: 'tailwind' })
+  assert.match(react.code, /export default function PaperLayer/)
+  assert.match(react.code, /\[border-radius:9px\]/)
+  assert.doesNotMatch(react.code, /wd1\.|left:|Card/)
+  await assert.rejects(c('get_jsx', { ...args, expandInstances: true }))
+  state.stamp = 'C'.repeat(64)
+  await assert.rejects(c('export_jsx', args))
+})
+test('text content binds to the exact native editor for CSS, search and React output', async (t) => {
+  const text = '海潮 🌊 <b> & "quotes"'
+  const selection = {
+    window: 123,
+    process: 456,
+    document: 'doc',
+    editor: 'ed',
+    fileId,
+    pageId: 'p',
+    anchor: 'selected',
+    text,
+    fullSelection: true,
+  }
+  const textAdapter = windowsText(async () => ({ status: 'selected', selection }))
+  const inspector = [
+    extra('Button', 'Font style'),
+    extra('ComboBox', '', '16'),
+    extra('ComboBox', '', '22'),
+    extra('ComboBox', '', '0%'),
+    extra('Text', 'Fill'),
+    extra('ComboBox', '', 'AACCEE'),
+  ]
+  const { c, state, sent } = await open(t, { textAdapter, inspector })
+  const v = state.view
+  Object.assign(v, { window: 123, process: 456, document: 'doc' })
+  v.rows[4].selected = true
+  v.rows.unshift({ ...extra('Group', ''), key: 'ed' }, extra('Text', text), extra('Button', 'Text'))
+  const { nodeId, nodeIds, writable } = await c('get_selection', { fileId, textEditor: true })
+  assert.equal(writable, false)
+  await assert.rejects(c('set_text_content', { fileId, updates: [{ nodeId, html: 'xyz' }] }))
+  const a = { fileId, nodeId }
+  const hit = await c('find_nodes', {
+    ...a,
+    namePattern: 'Ca*',
+    textValue: '海*',
+    filters: [{ styleName: 'color', styleValue: '#ace' }],
+  })
+  assert.equal(hit.total, 1)
+  assert.equal(
+    (await c('get_computed_styles', { fileId, nodeIds })).nodes[0].styles.fontSize,
+    '16px',
+  )
+  const react = await c('export_jsx', a)
+  assert.equal(react.inspectorVerified, true)
+  assert.equal(react.exportName, 'Card')
+  const js = transformSync(react.code.replace('export default ', ''), {
+    plugins: [jsxTransform],
+    babelrc: false,
+    configFile: false,
+  }).code
+  const Component = Function('React', js + ';return Card')(React)
+  const html = renderToStaticMarkup(React.createElement(Component))
+  assert.match(html, /color:#AACCEE/)
+  assert.match(html, /海潮 🌊 &lt;b&gt; &amp; &quot;quotes&quot;/)
+  assert.doesNotMatch(JSON.stringify(react), /wd1\.|"window"|"document"|"editor"/)
+  for (const [key, value] of [
+    ['process', 999],
+    ['window', 111],
+    ['document', 'other'],
+    ['anchor', 'moved'],
+  ]) {
+    const old = v[key]
+    v[key] = value
+    const result = await c('get_jsx', a)
+    assert.equal(result.inspectorVerified, false)
+    assert.doesNotMatch(result.jsx, /AACCEE|Card/)
+    await assert.rejects(c('get_computed_styles', { fileId, nodeIds }))
+    v[key] = old
+  }
+  v.rows[1].name = 'different'
+  await assert.rejects(
+    c('find_nodes', { ...a, textValue: '*', filters: [{ styleName: 'fontSize' }] }),
+  )
+  assert.deepEqual(sent, [])
+})
+test('ordinary selection never treats a layer name as the missing text body', async (t) => {
+  const { c, selection } = await open(t, {
+    inspector: [
+      extra('Button', 'Font style'),
+      extra('ComboBox', '', '14'),
+      extra('ComboBox', '', '18'),
+      extra('ComboBox', '', '0%'),
+    ],
+  })
+  const a = { fileId, nodeId: selection.nodeIds[0] }
+  assert.equal((await c('get_jsx', a)).missingText.length, 1)
+  await assert.rejects(c('export_jsx', a), /complete body/)
+  await assert.rejects(c('get_jsx', { ...a, includeRootPositioning: true }), /position unavailable/)
 })

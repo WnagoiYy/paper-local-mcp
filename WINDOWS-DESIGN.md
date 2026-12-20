@@ -25,11 +25,18 @@ args = ["C:/projects/paper-local-mcp/windows-design-server.mjs"]
 
 | 启动参数 | 可用工具 |
 |---|---|
-| 默认 | get_basic_info、get_selection、get_node_info、get_computed_styles、find_nodes |
+| 默认 | get_basic_info、get_selection、get_node_info、get_computed_styles、find_nodes、get_jsx、export_jsx |
 | 追加 --allow-styles | 增加 update_styles，可修改选区尺寸、透明度、纯色填充、字号、行高、圆角和 Flex 间距 |
-| 追加 --windows-text | 增加 get_jsx、set_text_content，支持全选的单行纯文字。需要编译 windows-text |
+| 追加 --read-text | 可读全选的单行纯文字，不注册文字修改工具 |
+| 追加 --windows-text | 支持读取全选的单行纯文字，并注册 set_text_content |
 
-两个参数可同时使用。启动不会读取窗口。服务不会切换窗口或自动选择图层。调用期间 Paper 需在前台且焦点在目标设计内。客户端抢焦点会导致核验失败。默认的 server.mjs 和其他 MCP 配置不受影响。
+两个文字参数只选一个，都需要编译 windows-text。样式写入单独启用。启动不会读取窗口。服务不会切换窗口或自动选择图层。调用期间 Paper 需在前台且焦点在目标设计内。客户端抢焦点会导致核验失败。默认的 server.mjs 和其他 MCP 配置不受影响。
+
+## 选区导出
+
+调用 get_selection 后，取返回的 fileId 和 nodeIds 中的单个引用作为 nodeId。用 get_jsx 读取 JSX，或用 export_jsx 返回默认导出的 React 函数组件。两者都支持 styles 设为 inline 或 tailwind。get_jsx 可传 includeRootPositioning=true，仅当属性面板同时提供 X、Y 数值时可用。
+
+只导出当前选区的一层。未检查子层、字体族、图片和组件定义。普通选区缺少文字正文时，get_jsx 会列出 missingText，export_jsx 会停止。若要导出文字，用 --read-text 启动，进入编辑状态全选一行，再调用 get_selection 并传 textEditor=true。确认文字和属性属于同一窗口、进程、文档、页面、选区和编辑框后，才能同时导出样式和正文，也可用 find_nodes 联合查询 textValue 和 filters。无法绑定属性时仅导出已核对的正文，inspectorVerified 为 false。
 
 ## 查找节点
 
