@@ -24,7 +24,7 @@ MCP 客户端可使用 `node windows-design-server.mjs --background-read`。此�
 
 在真实客户端用 get_selection 读取选中的 PageCount 实例后，可将 nodeIds 传给 get_node_info 和 get_computed_styles。实例标题取自属性面板中 Detach instance 前的标签。若侧栏没有选中标记，只有标题在侧栏中唯一匹配时才补充 name。instanceLabel 不代表组件定义 ID。
 
-面板的 Fit 映射为 fit-content。Flex 方向来自行和列按钮的开关状态，方向不明确时省略。get_jsx 和 export_jsx 可保留这些样式。通过选区引用导出的是单个元素。
+面板的 Fit 映射为 fit-content。Flex 方向来自行和列按钮的开关状态，方向不明确时省略。get_jsx 和 export_jsx 可保留这些样式。通过选区引用默认只导出单个元素。
 
 ### 从选区查找画布子树
 
@@ -33,6 +33,12 @@ MCP 客户端可使用 `node windows-design-server.mjs --background-read`。此�
 服务根据画布原点、显示缩放、窗口 DPI 和面板 X/Y 查找唯一匹配的根，再核对两个轴的尺寸。对于 Fit 轴，使用 Flex 直接子元素的外沿核对两侧内边距。位置与尺寸允许 1.5 屏幕像素的舍入误差。存在重叠候选、缺少依据或快照变化时不沿用匹配。
 
 **限制**　嵌套元素的坐标可能相对父级，几何匹配仍可能误判。`identityVerified: false` 表示未取得 Paper 内部节点身份。该候选只能读取，不能用来定位写入。
+
+### 一起导出选区样式和候选子树
+
+当 get_selection 返回 canvasCandidate 时，向 get_jsx 或 export_jsx 传入同一文件的 `fileId`、`nodeId: selection.nodeIds[0]` 和 `includeCanvasCandidate: true`。服务会重新核对选区和画布快照。若候选变化，请重新读取选区。结果中保留 canvasCandidate 供核对。
+
+默认按测量值固定根尺寸，子元素使用绝对定位，适合复现当前布局。设置 `estimateLayout: false` 可保留根的 Fit 与 Flex 布局，由浏览器排列内容。两种方式都只合并根的面板样式，不恢复子元素填充、图片原件或组件定义。
 
 ### 直接读取画布子树
 

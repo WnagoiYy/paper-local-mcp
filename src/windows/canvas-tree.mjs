@@ -126,7 +126,7 @@ export function canvasTree(now) {
       canvasScope: scope,
     }
   }
-  function read(s, a, method) {
+  function read(s, a, method, inspector) {
     const b = catalog(
       s,
       method === 'get_font_family_info' || (method === 'find_nodes' && !a.nodeId),
@@ -192,7 +192,7 @@ export function canvasTree(now) {
       }
     }
     if (method === 'get_jsx' || method === 'export_jsx') {
-      if (a.includeRootPositioning || a.expandInstances)
+      if ((a.includeRootPositioning && !inspector) || a.expandInstances)
         throw Error('Canvas layout coordinates and component definitions are unavailable')
       let budget = 500
       const omittedAssetNodes = []
@@ -218,9 +218,21 @@ export function canvasTree(now) {
         }
       }
       const root = convert(get(a.nodeId))
+      if (inspector) {
+        if (inspector.layerName) root.row.name = inspector.layerName
+        root.props = { x: inspector.x, y: inspector.y }
+        // A fit-content parent collapses when all its children are absolute.
+        const { width, height } = root.style
+        Object.assign(root.style, inspector.style)
+        if (width && height) Object.assign(root.style, { width, height })
+      }
       const output =
         method === 'get_jsx'
-          ? observedJSX(root, { layerNames: false, styles: a.styles })
+          ? observedJSX(root, {
+              layerNames: false,
+              styles: a.styles,
+              includeRootPositioning: a.includeRootPositioning,
+            })
           : exportNodeModule(root, a.styles)
       return {
         ...output,

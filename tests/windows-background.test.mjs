@@ -140,6 +140,28 @@ test(
           assert.deepEqual(parent, direct)
           assert.equal(summary.id, match.nodeId)
           assert.equal(parent.children.length, match.observedChildCount)
+          if (
+            !node.props.fontSize &&
+            match.observedChildCount &&
+            selection.canvasNodeCount <= 500
+          ) {
+            const request = { fileId, nodeId: selected.id, includeCanvasCandidate: true }
+            const markup = await call('get_jsx', request)
+            const react = await call('export_jsx', request)
+            assert.deepEqual(markup.canvasCandidate, match)
+            assert.equal(react.count, markup.count)
+            assert.ok(markup.count > match.observedChildCount)
+            parse(react.code, { sourceType: 'module', plugins: ['jsx'] })
+            const comparison = await verifyDesktopLayout(markup, summary)
+            console.log(
+              'Combined selection export',
+              markup.count,
+              'compared',
+              comparison.count,
+              'max pixel deviation',
+              comparison.maxError,
+            )
+          }
           console.log('Selection geometry checks', match.checks, 'children', parent.children.length)
         }
         console.log(

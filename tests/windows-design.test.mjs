@@ -76,7 +76,8 @@ async function open(t, options = {}) {
       return { status: 'sent' }
     },
     {
-      writable: true,
+      writable: !options.background,
+      background: !!options.background,
       now: () => now,
       textAdapter: options.textAdapter,
       textWritable: options.textWritable,
@@ -91,6 +92,59 @@ async function open(t, options = {}) {
     c('update_styles', { fileId, updates: [{ nodeIds: selection.nodeIds, styles }], prepareOnly })
   return { selection, c, sent, state, update, expire: () => (now += 45001) }
 }
+test('combined exports are opt-in and reject changed canvas contents even with the same inspector', async (t) => {
+  const { state, c } = await open(t, { background: true })
+  const rows = state.view.rows
+  const add = (role, name, value = null) =>
+    rows.push({ role, name, value, key: String(rows.length + 1), writable: false })
+  add('Button', '100%')
+  add('Text', '100%')
+  add('Image', '')
+  add('Button', 'Share')
+  add('Text', 'X')
+  add('Edit', '', '-5')
+  add('Text', 'Y')
+  add('Edit', '', '7')
+  add('Text', 'Fill')
+  add('ComboBox', '', 'D8EBBD')
+  state.windowDpi = 96
+  state.cameraBounds = { x: 100, y: 100 }
+  state.canvas = [
+    {
+      key: 'r',
+      role: 'Group',
+      parent: null,
+      text: null,
+      offscreen: false,
+      screenBounds: { x: 95, y: 107, width: 128, height: 48 },
+    },
+    {
+      key: 't',
+      role: 'Text',
+      parent: 0,
+      text: 'Seven',
+      offscreen: false,
+      screenBounds: { x: 100, y: 114, width: 42, height: 20 },
+    },
+  ]
+  const s = await c('get_selection')
+  const plain = { fileId, nodeId: s.nodeIds[0] }
+  const combined = { ...plain, includeCanvasCandidate: true }
+  assert.doesNotMatch((await c('get_jsx', plain)).jsx, /Seven/)
+  const markup = await c('get_jsx', { ...combined, includeRootPositioning: true })
+  assert.match(markup.jsx, /"left":"-5px"/)
+  assert.match(markup.jsx, /Seven/)
+  assert.match(markup.jsx, /#D8EBBD/)
+  assert.equal(markup.canvasCandidate.identityVerified, false)
+  assert.equal(markup.count, 2)
+  const module = await c('export_jsx', { ...combined, estimateLayout: false, styles: 'tailwind' })
+  assert.match(module.code, /Seven/)
+  assert.doesNotMatch(module.code, /absolute/)
+  await assert.rejects(c('get_jsx', { ...combined, nodeId: s.canvasCandidate.nodeId }), /wd1/)
+  state.canvas[1].text = 'Changed'
+  await assert.rejects(c('get_jsx', combined), /Canvas changed/)
+  await assert.rejects(c('export_jsx', combined), /Canvas changed/)
+})
 test('instance selection preserves observed flex, clipping and fit sizing through JSX', async (t) => {
   const { state, c } = await open(t)
   const rows = state.view.rows

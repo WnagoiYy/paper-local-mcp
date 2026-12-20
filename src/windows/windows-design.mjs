@@ -316,6 +316,15 @@ export function designServer(
     }
     return { s, ref }
   }
+  function recheckCandidate(s, ref) {
+    check(ref.canvasCandidate, 'No matching canvas root. Read get_selection again.')
+    const candidate = canvas.selection(s)
+    check(
+      candidate?.nodeId === ref.canvasCandidate.nodeId,
+      'Canvas changed. Read get_selection again.',
+    )
+    return candidate
+  }
   function issue(s) {
     return {
       id: 'wd1.' + randomUUID(),
@@ -518,11 +527,7 @@ export function designServer(
           const { s, ref } = await current(a)
           const pos = s.layerRows.findIndex((r) => r.selected)
           if (background && ref.canvasCandidate && !(s.structured && pos >= 0)) {
-            const candidate = canvas.selection(s)
-            check(
-              candidate?.nodeId === ref.canvasCandidate.nodeId,
-              'Canvas changed. Read get_selection again.',
-            )
+            const candidate = recheckCandidate(s, ref)
             return {
               ...canvas.read(s, { ...a, nodeIds: [candidate.nodeId] }, method),
               selectionId: ref.id,
@@ -545,7 +550,7 @@ export function designServer(
     tool(
       name,
       background
-        ? 'Export a wc1 canvas subtree as JSX with text and typography. Approximate relative layout uses measured screen bounds, window DPI and displayed zoom when available. Set estimateLayout=false for structure only. Fills and image bytes are unavailable.'
+        ? 'Export a wc1 canvas subtree with text and approximate layout, or a wd1 inspector selection. Set includeCanvasCandidate=true on a wd1 selection to combine inspector styles with a geometrically matched subtree. Identity is unverified. Set estimateLayout=false to omit measured positioning. Image bytes are unavailable.'
         : (react ? 'Export a default React component' : 'Read static JSX') +
             ' for one foreground selection. Includes only verified inspector values and explicitly selected text. No child, asset or component discovery.' +
             (textAdapter
@@ -559,14 +564,20 @@ export function designServer(
             ? z.union([designId, textId])
             : designId,
         styles: z.enum(['inline', 'tailwind']).optional(),
-        ...(background && { estimateLayout: z.boolean().optional() }),
+        ...(background && {
+          estimateLayout: z.boolean().optional(),
+          includeCanvasCandidate: z.boolean().optional(),
+        }),
         ...(!react && {
           includeRootPositioning: z.boolean().optional(),
           expandInstances: z.boolean().optional(),
         }),
       },
       async (a) => {
-        if (background && a.nodeId.startsWith('wc1.')) return canvas.read(await inspect(), a, name)
+        if (background && a.nodeId.startsWith('wc1.')) {
+          check(!a.includeCanvasCandidate, 'Use a wd1 selection for inspector styles')
+          return canvas.read(await inspect(), a, name)
+        }
         check(!a.expandInstances, 'Cannot expand instances through the foreground inspector')
         let props, layerName, page, text
         if (a.nodeId.startsWith('wt1.')) {
@@ -576,7 +587,7 @@ export function designServer(
           layerName = data.name
           text = data.nodes[0].textContent
         } else {
-          const { s } = await current({ fileId: a.fileId, nodeIds: [a.nodeId] })
+          const { s, ref } = await current({ fileId: a.fileId, nodeIds: [a.nodeId] })
           props = s.data.props
           page = s.data.pageId
           layerName = s.selectedName
@@ -584,6 +595,26 @@ export function designServer(
             !s.rows.some((r) => r.role === 'Button' && r.name === 'Font style') || props.fontSize,
             'Mixed or unknown typography. Select a single text layer.',
           )
+          if (background && a.includeCanvasCandidate) {
+            const candidate = recheckCandidate(s, ref)
+            check(!props.fontSize, 'Cannot bind text inspector values to a canvas group')
+            const result = canvas.read(s, { ...a, nodeId: candidate.nodeId }, name, {
+              layerName,
+              style: computed(props),
+              x: props.x,
+              y: props.y,
+            })
+            return {
+              ...result,
+              nodeId: ref.id,
+              layerName,
+              canvasCandidate: candidate,
+              descendantsInspected: true,
+              inspectorVerified: true,
+              coverage:
+                'Inspector root styles plus a geometry candidate. Identity is unverified. Measured layout freezes root size and positions descendants absolutely. Child fills, assets and component definitions are unavailable.',
+            }
+          }
         }
         const isText = text != null || !!props.fontSize
         const row = {
