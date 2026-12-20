@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { observedJSX } from '../export/observed-markup.mjs'
 import { exportNodeModule } from '../export/node-module.mjs'
 import { webAssetUrl } from '../export/fill-image.mjs'
+import { spansSchema, exportRuns, inlineBody } from './inline-export.mjs'
 
 const nodeId = z.string().regex(/^[\w.@%\[\]-]{1,256}$/)
 const keys = new Set(
@@ -23,6 +24,8 @@ const row = z
     parentId: nodeId.nullable(),
     name: z.string().max(200),
     text: z.string().max(16384).optional(),
+    spans: spansSchema.optional(),
+    inlineOmitted: z.boolean().optional(),
     asset: z.boolean(),
     imageUrl: z.string().max(400).optional(),
     style: z.record(z.string().max(512)),
@@ -42,6 +45,7 @@ export function renderedJSX(packet, args, react, linkPublicImages = false) {
   )
     throw Error('Wrong export target')
   const tree = new Map(),
+    omittedInlineStyleNodes = [],
     linkedImageNodes = [],
     assets = []
   for (const item of rows) {
@@ -69,12 +73,16 @@ export function renderedJSX(packet, args, react, linkPublicImages = false) {
       style.position = 'relative'
     }
     if (item.asset) assets.push(item.id)
+    if (item.text?.includes('\n') && ['normal', 'nowrap'].includes(style.whiteSpace))
+      style.whiteSpace = style.whiteSpace === 'nowrap' ? 'pre' : 'pre-wrap'
+    if (item.inlineOmitted) omittedInlineStyleNodes.push(item.id)
     const n = {
       id: item.id,
       row: { type: item.text === undefined ? 'unknown' : 'text', name: item.name || item.id },
       style,
       props: {},
       text: item.text,
+      textRuns: item.spans && !item.inlineOmitted ? exportRuns(item.text, item.spans) : undefined,
       children: [],
     }
     tree.set(item.id, n)
@@ -90,6 +98,9 @@ export function renderedJSX(packet, args, react, linkPublicImages = false) {
     pageId,
     nodeId: args.nodeId,
     complete: false,
+    omittedInlineStyleNodes,
+    ...(!react &&
+      root.textRuns?.length && { innerHtml: inlineBody(root.text, root.textRuns, root.style) }),
     omittedAssetNodes: assets,
     linkedImageNodes,
     coverage:

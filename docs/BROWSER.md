@@ -118,6 +118,10 @@ get_font_family_info 接受 fileId 和 familyNames 数组。families 记录页�
 
 ### 同一层内分段设置样式
 
+扩展 0.8.1 起，get_jsx 和 export_jsx 会按行内文字范围导出颜色、字重、斜体、文字装饰、字号、字体、字距、行高和大小写转换。文字包含换行时，导出器会保留换行。原始文字和可见文字无法对齐，或超过 64 段时，omittedInlineStyleNodes 会列出跳过分段样式的节点。
+
+对单个富文本节点调用 get_jsx 时，如果所有分段格式都能通过当前写入接口表示，结果中会包含 innerHtml。把它作为 updates 中的 html 传入 set_text_content 即可复用格式。写入前仍需调用 get_selection，核对目标和 canReplaceInline。仅有 JSX 时，请勿把 JSX 当作 HTML 回传。
+
 get_selection 返回 canReplaceInline 为 true 时，可以用 set_text_content 整层替换行内内容。没有指定样式的片段继承文字层的基础格式。以下示例把价格设为红色粗体，第二行设为斜体。
 
 ~~~json

@@ -37,7 +37,7 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
       list.at(-1).length += length
     else list.push({ length, style: { ...style } })
   }
-  function textStyles(layer, detail) {
+  function textStyles(layer, detail, base) {
     const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
     let result,
       count = 0
@@ -56,7 +56,19 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
         fontStyle: css.fontStyle,
         textDecoration: [...lines].sort().join(' ') || 'none',
       }
+      if (base) {
+        for (const k of ['fontSize', 'fontFamily', 'letterSpacing', 'lineHeight', 'textTransform'])
+          if (css[k] !== base[k]) run[k] = css[k]
+        if (run.color === base.color) delete run.color
+        if (run.fontWeight === base.fontWeight) delete run.fontWeight
+        if (run.fontStyle === base.fontStyle) delete run.fontStyle
+        if (run.textDecoration === base.textDecorationLine) delete run.textDecoration
+      }
       if (detail) appendRun(detail, node.data, run)
+      if (base) {
+        result = true
+        continue
+      }
       if (!result) result = run
       else for (const k of Object.keys(run)) if (result[k] !== run[k]) result[k] = 'mixed'
     }
@@ -66,6 +78,16 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
     const inlineStyles = []
     const styles = textStyles(layer, inlineStyles)
     return { textStyles: styles, ...(styles && inlineStyles.length <= 64 && { inlineStyles }) }
+  }
+  function exportRuns(layer, text, css) {
+    if (!text || !layer.childElementCount) return {}
+    // Offsets in the visible text cannot be inferred from collapsed whitespace,
+    // hidden descendants or text transformations.
+    const flatten = (s) => s.replaceAll('\u00a0', ' ').replaceAll('\n', '')
+    if (flatten(layer.textContent) !== flatten(text)) return { inlineOmitted: true }
+    const spans = []
+    if (!textStyles(layer, spans, css) || spans.length > 64) return { inlineOmitted: true }
+    return spans.some((s) => Object.keys(s.style).length) ? { spans } : {}
   }
   if (
     [
@@ -490,7 +512,16 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
           [...el.querySelectorAll('img,svg,video,canvas')].some(
             (media) => media.closest(selector) === el,
           )
-        rows.push({ id: r.id, name: r.name, parentId, text, style, asset, imageUrl })
+        rows.push({
+          id: r.id,
+          name: r.name,
+          parentId,
+          text,
+          style,
+          asset,
+          imageUrl,
+          ...exportRuns(el, text, css),
+        })
         for (const child of r.children) collect(child, r.id, depth + 1)
       }
       collect(lookup(args.nodeId), null, 0)

@@ -462,6 +462,20 @@ test(
     assert.equal(rich.inlineStyles.length, 3)
     assert.equal(rich.inlineStyles[1].style.color, 'rgb(255, 0, 0)')
     assert.equal(rich.inlineStyles[2].style.fontStyle, 'italic')
+    const target = { fileId, nodeId: leaf.id }
+    const markup = await call('get_jsx', target)
+    assert.deepEqual(markup.omittedInlineStyleNodes, [])
+    assert.match(markup.jsx, /rgb\(255, 0, 0\)/)
+    assert.match(markup.innerHtml, /color:#ff0000/)
+    assert.match(markup.innerHtml, /<br>/)
+    const react = await call('export_jsx', { ...target, styles: 'tailwind' })
+    assert.match(react.code, /font-style:italic/)
+    assert.match(react.code, /font-weight:700/)
+    await select()
+    await call('get_selection')
+    const replay = await replaceInline(markup.innerHtml)
+    assert.equal(replay.editorMatches, true, JSON.stringify(replay))
+    assert.deepEqual(replay.inlineStyles, rich.inlineStyles)
     await page.evaluate(() =>
       document.querySelector('[contenteditable]').removeAttribute('contenteditable'),
     )

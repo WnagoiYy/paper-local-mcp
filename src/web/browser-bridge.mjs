@@ -300,7 +300,7 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
     const react = method === 'export_jsx'
     register(
       method,
-      'Read a rendered subtree as static JSX or a default React component. Up to 200 marked nodes. Public mode links same-file image backgrounds. Other media and instance definitions are omitted.',
+      'Read a rendered subtree as static JSX or a default React component. Up to 200 marked nodes. get_jsx on a styled text layer may include innerHtml for set_text_content. Check omittedInlineStyleNodes. Public mode links same-file image backgrounds. Other media and instance definitions are omitted.',
       {
         ...scope,
         nodeId,
