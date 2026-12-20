@@ -119,6 +119,24 @@ test(
       const selection = await call('get_selection', target)
       assert.equal(selection.fileId, fileId)
       assert.equal(selection.pageId, pageId)
+      if (selection.nodeIds.length) {
+        const args = { fileId, nodeIds: selection.nodeIds }
+        const [selected] = selection.nodes
+        const [node] = (await call('get_node_info', args)).nodes
+        assert.equal(node.nodeId, selected.id)
+        assert.equal(node.name, selected.name)
+        assert.deepEqual(node.props, selected.props)
+        const [css] = (await call('get_computed_styles', args)).nodes
+        if (node.props.flexDirection)
+          assert.equal(css.styles.flexDirection, node.props.flexDirection)
+        if (node.isInstance) assert.ok(node.instanceLabel)
+        console.log(
+          'Selected inspector fields',
+          Object.keys(node.props).length,
+          'instance',
+          !!node.isInstance,
+        )
+      }
       await assert.rejects(
         call('get_basic_info', { fileId, pageId: pageId === 'other' ? 'other2' : 'other' }),
         /mismatch/,

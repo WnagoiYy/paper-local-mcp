@@ -1,8 +1,25 @@
 import { randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import { matchObserved, searchShape } from '../design/node-search.mjs'
-import { paintFilters } from '../design/paint.mjs'
+import { blendModes, paintFilters } from '../design/paint.mjs'
 import { observedStyle } from '../export/observed-markup.mjs'
+
+export function instanceHeader(rows) {
+  const detach = rows.filter((r) => r.role === 'Button' && r.name === 'Detach instance')
+  if (detach.length !== 1) return
+  const i = rows.indexOf(detach[0])
+  const label = rows[i - 1]
+  if (
+    label?.role === 'Text' &&
+    label.name.trim() &&
+    rows[i + 1]?.role === 'Image' &&
+    rows[i + 2]?.role === 'Button' &&
+    rows[i + 2].name === 'Layout' &&
+    rows[i + 3]?.role === 'Text' &&
+    rows[i + 3].name === 'Layout'
+  )
+    return label.name
+}
 
 // UIA names can contain arbitrary text. Keep the native roles separate and
 // only interpret inspector sections after the end of the layer list.
@@ -63,6 +80,23 @@ export function inspectorExtras(rows, fields = {}) {
     fields.borderRadius = radius[0]
   }
   const flex = sections('Text', 'Flex')
+  const buttons = (list, name) => list.filter((r) => r.role === 'Button' && r.name === name)
+  const clip = rows.filter((r) => r.role === 'CheckBox' && /^Clip content(?:\s|$)/.test(r.name))
+  if (clip.length === 1 && typeof clip[0].toggled === 'boolean') props.clipContent = clip[0].toggled
+  const blending = sections('Text', 'Blending')
+  const modes = blending.filter((r) => r.role === 'Button' && r.name)
+  if (modes.length === 1 && boxes(blending).length === 1 && boxes(blending)[0].name === 'Opacity') {
+    const mode = modes[0].name.toLowerCase().replaceAll(' ', '-')
+    if (blendModes.includes(mode)) props.mixBlendMode = mode
+  }
+  if (buttons(flex, 'Remove flex').length === 1) {
+    const row = buttons(flex, 'Flex row')
+    const column = buttons(flex, 'Flex column')
+    if (row.length === 1 && column.length === 1) {
+      if (row[0].toggled === true && column[0].toggled === false) props.flexDirection = 'row'
+      if (row[0].toggled === false && column[0].toggled === true) props.flexDirection = 'column'
+    }
+  }
   const spacing = boxes(flex)
   if (
     flex.some((r) => r.role === 'Button' && r.name === 'Remove flex') &&
@@ -77,6 +111,10 @@ export function inspectorExtras(rows, fields = {}) {
 
 export function computed(props) {
   const styles = observedStyle(props, true)
+  for (const axis of ['width', 'height']) if (props[axis] === 'Fit') styles[axis] = 'fit-content'
+  if (props.flexDirection)
+    Object.assign(styles, { display: 'flex', flexDirection: props.flexDirection })
+  if (props.clipContent === true) styles.overflow = 'hidden'
   if (/^\d+(?:\.\d+)?$/.test(props.opacity)) styles.opacity = Number(props.opacity) / 100
   return styles
 }

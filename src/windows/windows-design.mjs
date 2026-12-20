@@ -10,6 +10,7 @@ import { nodeId as desktopId } from '../design/node-id.mjs'
 import { styles, stylePlan, applyStyles } from './windows-design-styles.mjs'
 import {
   inspectorExtras,
+  instanceHeader,
   computed,
   windowsSearch,
   findSchema,
@@ -42,6 +43,7 @@ const packet = z.object({
           value: z.string().nullable(),
           writable: z.boolean(),
           selected: z.boolean().optional(),
+          toggled: z.boolean().nullish(),
           treeParent: z.string().min(1).nullish(),
           treeRoot: z.string().min(1).nullish(),
         }),
@@ -110,6 +112,17 @@ function surface(result) {
     ) &&
     !Object.values(props).some((v) => v === '－' || v === 'Mixed')
   )
+  const instance = eligible && end >= 0 ? instanceHeader(rows.slice(end + 1)) : undefined
+  const selectedName =
+    selected.length === 1
+      ? selected[0].name
+      : instance && layers.filter((name) => name === instance).length === 1
+        ? instance
+        : undefined
+  const selectionInfo = {
+    ...(selectedName && { name: selectedName }),
+    ...(instance && { instanceLabel: instance, isInstance: true }),
+  }
   return {
     stamp,
     view,
@@ -121,7 +134,8 @@ function surface(result) {
     sidebar: groups.length >= 2,
     layerRows,
     structured,
-    selectedName: selected.length === 1 ? selected[0].name : undefined,
+    selectedName,
+    selectionInfo,
     identity: JSON.stringify([
       session,
       file,
@@ -396,6 +410,9 @@ export function designServer(
           hierarchySource: s.structured ? 'UIA TreeItem' : 'unknown',
           rowReferencesExpireAt: catalog.until,
           nodeIds: ticket ? [ticket.id] : [],
+          ...(ticket && {
+            nodes: [{ id: ticket.id, nodeId: ticket.id, ...s.selectionInfo, props: s.data.props }],
+          }),
           writable,
           expiresAt: ticket?.deadline,
         }
@@ -449,7 +466,7 @@ export function designServer(
             {
               nodeId: a.nodeIds[0],
               ...(name === 'get_node_info'
-                ? { props: s.data.props }
+                ? { ...s.selectionInfo, props: s.data.props }
                 : { styles: computed(s.data.props) }),
             },
           ],

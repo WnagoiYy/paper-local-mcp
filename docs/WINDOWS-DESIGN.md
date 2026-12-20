@@ -2,7 +2,7 @@
 
 普通 MCP 客户端可单独启动 windows-design-server.mjs。服务通过 .NET 的 Windows UI Automation 按需检查当前 Paper 设计窗口，不需要 Codex 电脑操作宿主、官方 MCP、剪贴板或网络监听。只支持 x64 Windows，目标程序路径为 %ProgramFiles%\Paper\Paper.exe，需使用英文界面。
 
-**实验状态**　已在 Windows 版 Paper 0.5.20 的真实窗口通过 stdio 核对两个已打开的文件。在 Welcome to Paper 中读到 4 个页面名称，按引用核对了 8 个侧栏图层。当前侧栏未提供 TreeItem，无法确认直接子节点。图层行名称不能代替文字正文。写入和云端保存仍未实测。
+**实验状态**　已在 Windows 版 Paper 0.5.20 的真实窗口通过 stdio 核对两个已打开的文件。测试页面的辅助功能树提供了 5 个画布根和 23 个元素，可直接查询各根的子元素。侧栏只提供平铺标签，仍无法可靠地把选区绑定到画布子树。写入和云端保存仍未实测。
 
 ## 后台只读测试
 
@@ -19,6 +19,12 @@ MCP 客户端可使用 `node windows-design-server.mjs --background-read`。此�
 - get_basic_info 和 get_selection 默认读取窗口标题唯一匹配的设计文档。传入 list_resources 返回的 fileId 可读取其他已加载文件。只允许一个 Paper 主窗口，文件匹配不唯一时拒绝读取。
 - find_nodes 可用 namePattern 查询当前侧栏。get_node_info 使用同一文件的临时图层引用。窗口、选区或图层变化、跨文件查询或超过 45 秒后需要重新查询。
 - 客户端只有平铺标签时，侧栏引用不能用于查询层级。侧栏返回零行也无法证明文件为空。
+
+### 读取选中实例
+
+在真实客户端用 get_selection 读取选中的 PageCount 实例后，可将 nodeIds 传给 get_node_info 和 get_computed_styles。实例标题取自属性面板中 Detach instance 前的标签。若侧栏没有选中标记，只有标题在侧栏中唯一匹配时才补充 name。instanceLabel 不代表组件定义 ID。
+
+面板的 Fit 映射为 fit-content。Flex 方向来自行和列按钮的开关状态，方向不明确时省略。get_jsx 和 export_jsx 可保留这些样式。通过选区引用导出的是单个元素，不会按标签顺序猜测其子节点。要读取画布子树，请使用下面的画布引用。
 
 ### 直接读取画布子树
 

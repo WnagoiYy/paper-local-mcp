@@ -91,6 +91,50 @@ async function open(t, options = {}) {
     c('update_styles', { fileId, updates: [{ nodeIds: selection.nodeIds, styles }], prepareOnly })
   return { selection, c, sent, state, update, expire: () => (now += 45001) }
 }
+test('instance selection preserves observed flex, clipping and fit sizing through JSX', async (t) => {
+  const { state, c } = await open(t)
+  const rows = state.view.rows
+  for (const r of rows) if (['Width', 'Height'].includes(r.name)) r.value = 'Fit'
+  const add = (role, name, toggled = null) => {
+    const row = { role, name, toggled, key: String(rows.length + 1), value: null, writable: false }
+    rows.push(row)
+    return row
+  }
+  const label = add('Text', 'Card')
+  add('Button', 'Detach instance')
+  add('Image', '')
+  add('Button', 'Layout')
+  add('Text', 'Layout')
+  add('Text', 'Flex')
+  add('Button', 'Remove flex')
+  add('Button', 'Flex row', false)
+  const column = add('Button', 'Flex column', true)
+  for (const value of ['8', '14', '6']) add('ComboBox', '').value = value
+  add('CheckBox', 'Clip content Alt+C', true)
+  add('Text', 'Blending')
+  add('ComboBox', 'Opacity').value = '100%'
+  add('Button', 'Soft Light')
+  const selection = await c('get_selection')
+  const args = { fileId, nodeIds: selection.nodeIds }
+  const [node] = (await c('get_node_info', args)).nodes
+  assert.equal(node.name, 'Card')
+  assert.equal(node.isInstance, true)
+  const [css] = (await c('get_computed_styles', args)).nodes
+  assert.equal(css.styles.mixBlendMode, 'soft-light')
+  assert.equal(css.styles.overflow, 'hidden')
+  assert.equal(css.styles.height, 'fit-content')
+  assert.equal(css.styles.flexDirection, 'column')
+  const jsx = await c('get_jsx', { fileId, nodeId: node.nodeId })
+  assert.match(jsx.jsx, /"flexDirection":"column"/)
+  assert.deepEqual(jsx.unknownDirections, [])
+  column.toggled = false
+  label.name = 'Other'
+  const [different] = (await c('get_selection')).nodes
+  assert.equal(different.name, undefined)
+  assert.equal(different.props.flexDirection, undefined)
+  add('Button', 'Detach instance')
+  assert.equal((await c('get_selection')).nodes[0].isInstance, undefined)
+})
 test('resize compares screen bounds independently of the inspector', async (t) => {
   const { state, update } = await open(t, {
     onChange(s) {

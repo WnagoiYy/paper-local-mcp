@@ -102,10 +102,10 @@ export function observedJSX(
         )
       const x = increasing('x'),
         y = increasing('y')
-      if (x !== y) {
+      if (style.flexDirection == null && x !== y) {
         style.flexDirection = x ? 'row' : 'column'
         inferredDirections.push({ row: n.row, direction: style.flexDirection })
-      } else unknownDirections.push(n.row)
+      } else if (style.flexDirection == null) unknownDirections.push(n.row)
     }
     if (isText && n.text == null) missingText.push(n.row)
     const body = isText ? styledBody(n, styles) : n.children.map(emit).join('')

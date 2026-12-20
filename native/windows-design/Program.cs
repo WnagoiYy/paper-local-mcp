@@ -109,7 +109,8 @@ internal static class Program
         foreach (var property in new[]{AutomationElement.NameProperty,AutomationElement.ControlTypeProperty,
             AutomationElement.IsOffscreenProperty,AutomationElement.IsEnabledProperty,
             AutomationElement.IsPasswordProperty,AutomationElement.RuntimeIdProperty,
-            SelectionItemPattern.IsSelectedProperty,ValuePattern.ValueProperty,ValuePattern.IsReadOnlyProperty})
+            SelectionItemPattern.IsSelectedProperty,TogglePattern.ToggleStateProperty,
+            ValuePattern.ValueProperty,ValuePattern.IsReadOnlyProperty})
             cache.Add(property);
         // Walk one cached snapshot. Never infer hierarchy from label order or indentation.
         int count = 0;
@@ -140,7 +141,13 @@ internal static class Program
                 if (role == "ComboBox") targets.Add(key, e);
                 rows.Add(new(role, name, value, writable, key,
                     e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true) is true,
-                    role == "TreeItem" ? parent : null, role == "TreeItem" ? tree : null));
+                    role == "TreeItem" ? parent : null, role == "TreeItem" ? tree : null,
+                    role is "CheckBox" or "Button" ? e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true) switch
+                    {
+                        ToggleState.On => true,
+                        ToggleState.Off => false,
+                        _ => null
+                    } : null));
             }
             // Keep hidden ancestors in the path so their children cannot be promoted.
             if (role == "TreeItem") parent = key;
