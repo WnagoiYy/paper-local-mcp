@@ -33,7 +33,13 @@ MCP 客户端可使用 `node windows-design-server.mjs --background-read`。此�
 - get_basic_info 返回画布文字使用的 fontFamilies。get_font_family_info 分别报告客户端观察到的字体和字重、系统本地字体文件。客户端可以使用系统字体目录中没有的字体。
 - get_computed_styles 支持画布引用。只有系统文字范围与片段内容一致时才读取字体、字号、字重、斜体和颜色。字号从系统提供的点数换算到 CSS 像素。screenBounds 是屏幕像素范围，受缩放、窗口位置和裁剪影响。缺少数据时不会用它填充设计宽高。
 - find_nodes 支持用 textValue 和 filters 组合搜索，同一文字片段必须满足所有条件。可用 nodeId 限定子树。
-- get_jsx 和 export_jsx 接受一个画布引用，导出辅助功能树结构、正文和已观察到的排版。图片只保留占位，同时列入 omittedAssetNodes。原始布局、背景填充和组件定义尚未获得。
+- get_jsx 和 export_jsx 接受一个画布引用，导出辅助功能树结构、正文和已观察到的排版。图片只保留占位，同时列入 omittedAssetNodes。背景填充和组件定义尚未获得。
+
+### 相对布局
+
+当窗口 DPI 和工具栏缩放百分比均可核对时，canvasScale 返回估算比例，estimatedBounds 给出相对父级的位置和尺寸。根元素只报告尺寸。get_jsx 和 export_jsx 默认按此比例导出绝对定位，传 estimateLayout 为 false 可只导出结构与排版。layout.mode 为 estimated 表示用了估算，layout.unmeasuredNodeIds 列出缺少有效范围的元素。缩放信息缺失或有歧义时只导出结构和排版。
+
+屏幕测量会受裁剪和缩放百分比取整影响。它无法还原画布原始坐标、Flex 约束、旋转或自动布局。实测比较的是导出后按相同比例渲染的元素边界，不衡量字体外观和图像相似度。
 
 在上面的样例中，359 个元素提供了屏幕范围，135 个文字片段提供了排版数据。首个分组导出的 React 组件包含 51 个元素，已通过 JSX 语法解析。此次读取没有修改设计。
 

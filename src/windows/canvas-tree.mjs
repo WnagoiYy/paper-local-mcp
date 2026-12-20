@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { matchObserved } from '../design/node-search.mjs'
 import { observedJSX } from '../export/observed-markup.mjs'
 import { exportNodeModule } from '../export/node-module.mjs'
+import { canvasScale, relativeBox, exportLayout } from './canvas-layout.mjs'
 
 export const canvasId = z.string().regex(/^wc1\.[0-9a-f-]{36}$/)
 export const canvasIds = z.array(canvasId).min(1).max(100)
@@ -55,8 +56,9 @@ export function canvasTree(now) {
       sessions.delete(fileId)
       return
     }
+    const scale = canvasScale(s)
     const digest = createHash('sha256')
-      .update(JSON.stringify([s.view.session, pageId, s.canvas]))
+      .update(JSON.stringify([s.view.session, pageId, scale, s.canvas]))
       .digest('hex')
     if (prior && prior.digest === digest && prior.until > now()) return prior
     sessions.delete(fileId)
@@ -89,10 +91,12 @@ export function canvasTree(now) {
         ...(e.text !== null && { textContent: e.text }),
       }
       nodes.push(node)
+      const estimatedBounds = relativeBox(node, parent, scale)
+      if (estimatedBounds) node.estimatedBounds = estimatedBounds
       byId.set(id, node)
       ;(parent ? parent.children : roots).push(node)
     }
-    const batch = { fileId, pageId, digest, byId, nodes, roots, until: now() + 45000 }
+    const batch = { fileId, pageId, digest, byId, nodes, roots, scale, until: now() + 45000 }
     if (sessions.size >= 5) sessions.delete(sessions.keys().next().value)
     sessions.set(fileId, batch)
     return batch
@@ -111,6 +115,7 @@ export function canvasTree(now) {
       fontFamilies: fontFamilies.slice(0, 100),
       fontFamiliesTruncated: fontFamilies.length > 100,
       canvasAvailable: true,
+      canvasScale: b.scale,
       canvasRoots: b.roots.slice(0, 100).map(describe),
       canvasRootCount: b.roots.length,
       canvasNodeCount: b.nodes.length,
@@ -132,7 +137,14 @@ export function canvasTree(now) {
       if (!n) throw Error('Unknown canvas reference. Read get_basic_info again.')
       return n
     }
-    const base = { fileId: b.fileId, pageId: b.pageId, complete: false, scope, expiresAt: b.until }
+    const base = {
+      fileId: b.fileId,
+      pageId: b.pageId,
+      complete: false,
+      scope,
+      canvasScale: b.scale,
+      expiresAt: b.until,
+    }
     if (method === 'get_font_family_info') {
       const normalize = (name) => name.normalize('NFC').toLowerCase()
       const observedFamilies = Object.fromEntries(
@@ -183,10 +195,11 @@ export function canvasTree(now) {
         throw Error('Canvas layout coordinates and component definitions are unavailable')
       let budget = 500
       const omittedAssetNodes = []
-      function convert(n) {
+      const layout = exportLayout(a.estimateLayout === false ? undefined : b.scale)
+      function convert(n, parent) {
         if (--budget < 0) throw Error('Choose a smaller canvas branch')
         if (n.role === 'Image') omittedAssetNodes.push(n.id)
-        const style = { ...n.styles }
+        const style = { ...n.styles, ...layout.styles(n, parent) }
         if (
           style.fontFamily &&
           /[;{}<>\\\x00-\x1f]|(?:url|expression)\s*\(/i.test(style.fontFamily)
@@ -200,7 +213,7 @@ export function canvasTree(now) {
           props: {},
           style,
           text: n.textContent,
-          children: n.children.map(convert),
+          children: n.children.map((child) => convert(child, n)),
         }
       }
       const root = convert(get(a.nodeId))
@@ -213,8 +226,9 @@ export function canvasTree(now) {
         ...base,
         nodeId: a.nodeId,
         omittedAssetNodes,
+        layout: layout.report(),
         coverage:
-          'Accessibility structure, text and available typography. No layout coordinates, background fills, image bytes or component definitions.',
+          'Accessibility structure and typography. Estimated boxes are relative to the parent, subject to zoom rounding and clipping. No original canvas coordinates, fills, image bytes or component definitions.',
       }
     }
     const targets = a.nodeIds.map(get)
@@ -226,6 +240,7 @@ export function canvasTree(now) {
           styles: n.styles ?? {},
           typographyAvailable: !!n.styles,
           screenBounds: n.screenBounds,
+          estimatedBounds: n.estimatedBounds,
         })),
         units:
           'Screen pixels for screenBounds. Font sizes converted from accessibility points to CSS pixels.',

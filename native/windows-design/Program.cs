@@ -17,6 +17,7 @@ internal record View(string Session, string File, string Page, string? Anchor,
 internal static class Program
 {
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hwnd);
     delegate bool Enumerate(nint hwnd, nint context);
     [DllImport("user32.dll")] static extern bool EnumWindows(Enumerate callback, nint context);
@@ -146,6 +147,7 @@ internal static class Program
             if (e.CachedChildren is { } children)
                 foreach (AutomationElement child in children) Visit(child, tree, parent, depth + 1);
         }
+        var windowDpi = background ? GetDpiForWindow(handle) : 0;
         var snapshot = root.GetUpdatedCache(cache);
         foreach (AutomationElement child in snapshot.CachedChildren) Visit(child, null, null, 1);
         Check(rows.Count > 0);
@@ -159,7 +161,8 @@ internal static class Program
             var canvas = CanvasReader.Read(root);
             Check(Url() == url && !process.HasExited && PaperWindow(expected) == handle &&
                 Automation.Compare(doc,CurrentDocument()) && !root.Current.IsOffscreen && Inside(root, doc) && Inside(doc, window));
-            return new { status = "observed", stamp, view, canvas };
+            Check(windowDpi == GetDpiForWindow(handle));
+            return new { status = "observed", stamp, view, canvas, windowDpi };
         }
         void Fresh()
         {

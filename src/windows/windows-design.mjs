@@ -249,7 +249,10 @@ export function designServer(
   const inspect = async () => {
     const packet = await send({ op: 'inspect', ...(requestedFile && { fileId: requestedFile }) })
     const result = surface(packet)
-    if (background) result.canvas = packet.canvas
+    if (background) {
+      result.canvas = packet.canvas
+      result.windowDpi = packet.windowDpi
+    }
     check(!requestedFile || result.data.fileId === requestedFile, 'Visible file mismatch')
     return result
   }
@@ -510,7 +513,7 @@ export function designServer(
     tool(
       name,
       background
-        ? 'Export a wc1 canvas subtree as JSX with observed text and typography only. Layout, fills and image bytes are unavailable.'
+        ? 'Export a wc1 canvas subtree as JSX with text and typography. Approximate relative layout uses measured screen bounds, window DPI and displayed zoom when available. Set estimateLayout=false for structure only. Fills and image bytes are unavailable.'
         : (react ? 'Export a default React component' : 'Read static JSX') +
             ' for one foreground selection. Includes only verified inspector values and explicitly selected text. No child, asset or component discovery.' +
             (textAdapter
@@ -524,6 +527,7 @@ export function designServer(
             ? z.union([designId, textId])
             : designId,
         styles: z.enum(['inline', 'tailwind']).optional(),
+        ...(background && { estimateLayout: z.boolean().optional() }),
         ...(!react && {
           includeRootPositioning: z.boolean().optional(),
           expandInstances: z.boolean().optional(),

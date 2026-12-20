@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { designServer } from '../src/windows/windows-design.mjs'
 import { invoke } from '../client.mjs'
 import { parse } from '@babel/parser'
+import { verifyDesktopLayout } from './fixtures/desktop-layout.mjs'
 
 test('background inspection cannot register mutation or text adapters', () => {
   for (const opt of [{ writable: true }, { textAdapter: {} }, { textWritable: true }])
@@ -43,7 +44,11 @@ test(
       if (info.canvasRoots?.length) {
         const nodeIds = info.canvasRoots.slice(0, 10).map((n) => n.nodeId)
         const { parents } = await call('get_children', { fileId, nodeIds })
-        const { summaries } = await call('get_tree_summary', { fileId, nodeIds, depth: 2 })
+        const { summaries } = await call('get_tree_summary', {
+          fileId,
+          nodeIds,
+          depth: info.canvasNodeCount <= 500 ? 10 : 2,
+        })
         assert.deepEqual(
           parents.map((n) => n.children.map((c) => c.id)),
           summaries.map((n) => n.children.map((c) => c.id)),
@@ -77,6 +82,19 @@ test(
             assert.ok(markup.count >= parents[0].children.length + 1)
             assert.equal(markup.count, component.count)
             parse(component.code, { sourceType: 'module', plugins: ['jsx'] })
+            assert.deepEqual(component.layout, markup.layout)
+            if (info.canvasScale && parents[0].estimatedBounds) {
+              assert.equal(markup.layout.mode, 'estimated')
+              const comparison = await verifyDesktopLayout(markup, summaries[0])
+              console.log(
+                'Measured boxes',
+                markup.layout.measured,
+                'compared',
+                comparison.count,
+                'max pixel deviation',
+                comparison.maxError,
+              )
+            }
             console.log(
               'Typography',
               info.canvasTypographyCount,
