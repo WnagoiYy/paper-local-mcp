@@ -28,7 +28,7 @@ if (!existsSync(dotnet) || !existsSync(dll)) throw Error('Run npm run build:wind
 function send(request) {
   if (args.includes('--allow-styles') && request.op === 'inspect')
     request = { ...request, op: 'inspectGeometry' }
-  if (background && !['inspect', 'listVisible'].includes(request.op))
+  if (background && !['inspect', 'listVisible', 'captureVisible'].includes(request.op))
     throw Error('Background mode is read-only')
   return new Promise((resolve, reject) => {
     const fail = () =>
@@ -57,7 +57,7 @@ function send(request) {
     child.stdin.on('error', fail)
     child.stdin.end(
       JSON.stringify(
-        background
+        background && request.op !== 'captureVisible'
           ? {
               op: request.op === 'inspect' ? 'inspectVisible' : 'listVisible',
               fileId: request.fileId,

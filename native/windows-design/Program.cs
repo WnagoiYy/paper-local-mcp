@@ -10,7 +10,8 @@ using System.Windows.Automation;
 
 // Standalone Windows host. The wire format has no key, click, coordinate,
 // arbitrary selector, window or process arguments.
-internal record Request(string Op, string? Stamp, string? Field, string? Value, long? Deadline, string? FileId);
+internal record Request(string Op, string? Stamp, string? Field, string? Value, long? Deadline, string? FileId,
+    string? CanvasStamp, int? Index);
 
 internal record View(string Session, string File, string Page, string? Anchor,
     string Title, string Focus, List<Row> Rows, long Window, uint Process, string Document);
@@ -52,8 +53,8 @@ internal static class Program
     }
     static object Execute(Request request)
     {
-        Check(request.Op is "inspect" or "inspectGeometry" or "inspectVisible" or "listVisible" or "set");
-        var background = request.Op is "inspectVisible" or "listVisible";
+        Check(request.Op is "inspect" or "inspectGeometry" or "inspectVisible" or "listVisible" or "captureVisible" or "set");
+        var background = request.Op is "inspectVisible" or "listVisible" or "captureVisible";
         var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Paper", "Paper.exe");
         var handle = background ? PaperWindow(expected) : GetForegroundWindow();
         Check(handle != 0);
@@ -83,7 +84,7 @@ internal static class Program
         }
         AutomationElement CurrentDocument()
         {
-            if (background && request.FileId != null)
+            if (background && request.FileId != null && request.Op != "captureVisible")
             {
                 Check(Regex.IsMatch(request.FileId, @"\A[0-9A-HJKMNP-TV-Z]{26}\z"));
                 return Documents().Single(d => Regex.Match(Address(d),filePattern).Groups[1].Value == request.FileId);
@@ -169,11 +170,31 @@ internal static class Program
         if (background)
         {
             var canvas = CanvasReader.Read(root, out var cameraBounds);
+            var canvasStamp = Stamp(new { stamp, windowDpi, cameraBounds, canvas });
+            byte[]? png = null;
+            if (request.Op == "captureVisible")
+            {
+                Check(request.FileId == view.File && request.CanvasStamp == canvasStamp);
+                if (NodeCapture.IsIconic(handle)) return new { status = "minimized" };
+                Check(canvas != null && request.Index >= 0 && request.Index < canvas.Count);
+                var node = canvas![request.Index!.Value];
+                Check(!node.Offscreen && node.ScreenBounds != null);
+                var box = node.ScreenBounds!;
+                var region = new System.Windows.Rect(box.X, box.Y, box.Width, box.Height);
+                Check(doc.Current.BoundingRectangle.Contains(region));
+                Check(!rows.Any(r => r.Role is "Menu" or "MenuItem" or "Window"));
+                Check(Url() == url && Automation.Compare(doc, CurrentDocument()) && !process.HasExited);
+                png = NodeCapture.Read(handle, box);
+                Check(doc.Current.BoundingRectangle.Contains(region));
+                canvas = CanvasReader.Read(root, out cameraBounds);
+                Check(canvasStamp == Stamp(new { stamp, windowDpi, cameraBounds, canvas }));
+            }
             Check(Url() == url && !process.HasExited && PaperWindow(expected) == handle &&
                 Automation.Compare(doc,CurrentDocument()) && !root.Current.IsOffscreen && Inside(root, doc) && Inside(doc, window));
             Check(windowDpi == GetDpiForWindow(handle));
+            if (png != null) return new { status = "captured", png };
             var previewTargets = Inspector.PreviewTargets(rows.Select(r => r with { Writable = targets.ContainsKey(r.Key) }).ToList());
-            return new { status = "observed", stamp, view, canvas, windowDpi, cameraBounds, previewTargets };
+            return new { status = "observed", stamp, view, canvas, windowDpi, cameraBounds, previewTargets, canvasStamp };
         }
         void Fresh()
         {

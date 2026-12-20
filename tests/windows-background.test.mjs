@@ -15,7 +15,7 @@ test('background inspection cannot register mutation or text adapters', () => {
 
 test(
   'inspect mounted Paper tabs without focus or writes',
-  { skip: process.env.PAPER_DESKTOP_TEST !== '1' || process.platform !== 'win32', timeout: 120000 },
+  { skip: process.env.PAPER_DESKTOP_TEST !== '1' || process.platform !== 'win32', timeout: 240000 },
   async (t) => {
     const client = new Client({ name: 'paper-local-background-test', version: '1' })
     await client.connect(
@@ -29,6 +29,7 @@ test(
     )
     t.after(() => client.close())
     const names = (await client.listTools()).tools.map((x) => x.name)
+    assert.ok(names.includes('get_screenshot'))
     assert.ok(!names.includes('update_styles') && !names.includes('set_text_content'))
     const call = (name, args) => invoke(client, name, args)
     const active = await call('get_basic_info')

@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { canvasTree, canvasIds, canvasId } from './canvas-tree.mjs'
+import { captureOptions, nodeScreenshot } from './node-screenshot.mjs'
 import { familyNames, localFontInfo } from '../design/local-fonts.mjs'
 import { observedJSX } from '../export/observed-markup.mjs'
 import { exportNodeModule } from '../export/node-module.mjs'
@@ -228,7 +229,9 @@ export function designServer(
           ![args.nodeId, ...(args.nodeIds ?? [])].some((id) => id?.startsWith('ui1.')),
           'Include inspectionId to read imported rows',
         )
-        return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }
+        const result = await fn(args)
+        if (name === 'get_screenshot') return result
+        return { content: [{ type: 'text', text: JSON.stringify(result) }] }
       } finally {
         requestedFile = undefined
         busy = false
@@ -263,6 +266,7 @@ export function designServer(
   const inspect = async () => {
     const packet = await send({ op: 'inspect', ...(requestedFile && { fileId: requestedFile }) })
     const result = surface(packet)
+    result.canvasStamp = packet.canvasStamp
     if (background) result.previewTargets = packet.previewTargets ?? {}
     if (background || writable) {
       result.canvas = packet.canvas
@@ -575,6 +579,26 @@ export function designServer(
     )
   }
   const designId = nodeIds.element
+  if (background)
+    tool(
+      'get_screenshot',
+      'Capture a visible wc1 node or estimated wd1 selection in the active, non-minimized Paper window. Window pixels may include overlays. Region is node-relative at scale 1. Scale 0.5–2 resamples existing pixels.',
+      { fileId, nodeId: z.union([designId, canvasId]), ...captureOptions },
+      async (a) => {
+        const selected = a.nodeId.startsWith('wd1.')
+          ? await current({ fileId: a.fileId, nodeIds: [a.nodeId] })
+          : undefined
+        const candidate = selected?.ref.canvasCandidate
+        check(!selected || candidate, 'No matching canvas root. Read get_selection again.')
+        const s = selected?.s ?? (await inspect())
+        const target = canvas.read(
+          s,
+          { ...a, nodeId: candidate?.nodeId ?? a.nodeId },
+          'get_screenshot',
+        )
+        return nodeScreenshot(send, s, target, a, candidate)
+      },
+    )
   for (const name of ['get_jsx', 'export_jsx']) {
     const react = name === 'export_jsx'
     tool(

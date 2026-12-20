@@ -149,6 +149,15 @@ export function canvasTree(now) {
       canvasScale: b.scale,
       expiresAt: b.until,
     }
+    if (method === 'get_screenshot') {
+      const node = get(a.nodeId)
+      if (node.offscreen || !node.screenBounds) throw Error('Canvas node is not visible')
+      return {
+        index: b.nodes.indexOf(node),
+        box: node.screenBounds,
+        unit: b.scale?.screenPixelsPerCssPixel,
+      }
+    }
     if (method === 'get_font_family_info') {
       const normalize = (name) => name.normalize('NFC').toLowerCase()
       const observedFamilies = Object.fromEntries(

@@ -40,6 +40,14 @@ MCP 客户端可使用 `node windows-design-server.mjs --background-read`。此�
 
 默认按测量值固定根尺寸，子元素使用绝对定位，适合复现当前布局。设置 `estimateLayout: false` 可保留根的 Fit 与 Flex 布局，由浏览器排列内容。两种方式都只合并根的面板样式，不恢复子元素填充、图片原件或组件定义。
 
+### 节点截图（实验）
+
+后台只读服务的 get_screenshot 接受 fileId、nodeId、可选的 scale 和 region。使用 wc1 画布引用，或有 canvasCandidate 的 wd1 选区引用。region 的 x、y、width、height 按 1 倍尺寸相对节点左上角计算。scale 支持 0.5 到 2，默认 1。返回 MCP PNG 图片和尺寸说明。
+
+仅对当前活动的 Paper 标签页取图。原生适配器用 PrintWindow 读取已核实的 Paper 窗口，在进程内裁出节点，随后复核画布。窗口最小化、节点超出窗口、快照变化或全黑图像都会导致失败。不会恢复窗口、读取桌面或改用剪贴板。截图可能包含 Paper 自身的浮层、选框和重叠元素。缩放只能重新采样已有像素，不能恢复原始素材。
+
+目前验证了最小化拒绝路径、测试像素裁剪和缩放，尚未验证可见 Paper 窗口能否返回有效图像。
+
 ### 直接读取画布子树
 
 后台只读模式会从 Paper 的 `paper-camera` 容器读取系统辅助功能树。调用 get_basic_info 检查 canvasAvailable，使用 canvasRoots 返回的引用调用 get_children、get_tree_summary 和 get_node_info。find_nodes 支持按 textValue 搜索文字片段，也可用 nodeId 限定子树。文字可能被拆成多段，图片不包含原始文件。首次最多返回 100 个根，单次树查询最多返回 500 个元素。
