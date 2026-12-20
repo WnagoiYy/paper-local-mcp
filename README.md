@@ -68,7 +68,7 @@ Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，�
 若只需要公开网页查询，可直接安装已验证的 GitHub 源码版本。Windows 需要 Edge，其他系统需要 Chrome。源码安装不包含 Windows 原生辅助程序的编译产物。
 
 ~~~sh
-npm install --ignore-scripts https://codeload.github.com/WnagoiYy/paper-local-mcp/tar.gz/2600abf9fc479bdec106c449d092e5e40675c7ef
+npm install --ignore-scripts https://codeload.github.com/WnagoiYy/paper-local-mcp/tar.gz/7e94c5cd8690125e3323a7ebbb091add3336915e
 node node_modules/paper-local-mcp/cli.mjs --public-page https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1
 ~~~
 
