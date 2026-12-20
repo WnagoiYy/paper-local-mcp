@@ -26,6 +26,8 @@ const dll = fileURLToPath(
 )
 if (!existsSync(dotnet) || !existsSync(dll)) throw Error('Run npm run build:windows-design first')
 function send(request) {
+  if (args.includes('--allow-styles') && request.op === 'inspect')
+    request = { ...request, op: 'inspectGeometry' }
   if (background && !['inspect', 'listVisible'].includes(request.op))
     throw Error('Background mode is read-only')
   return new Promise((resolve, reject) => {

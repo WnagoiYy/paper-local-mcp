@@ -52,7 +52,7 @@ internal static class Program
     }
     static object Execute(Request request)
     {
-        Check(request.Op is "inspect" or "inspectVisible" or "listVisible" or "set");
+        Check(request.Op is "inspect" or "inspectGeometry" or "inspectVisible" or "listVisible" or "set");
         var background = request.Op is "inspectVisible" or "listVisible";
         var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Paper", "Paper.exe");
         var handle = background ? PaperWindow(expected) : GetForegroundWindow();
@@ -147,7 +147,7 @@ internal static class Program
             if (e.CachedChildren is { } children)
                 foreach (AutomationElement child in children) Visit(child, tree, parent, depth + 1);
         }
-        var windowDpi = background ? GetDpiForWindow(handle) : 0;
+        var windowDpi = GetDpiForWindow(handle);
         var snapshot = root.GetUpdatedCache(cache);
         foreach (AutomationElement child in snapshot.CachedChildren) Visit(child, null, null, 1);
         Check(rows.Count > 0);
@@ -171,6 +171,13 @@ internal static class Program
         }
         Fresh();
         if (request.Op == "inspect") return new { status = "observed", stamp, view };
+        if (request.Op == "inspectGeometry")
+        {
+            var canvas = view.Anchor == null ? null : CanvasReader.Read(root, geometryOnly: true);
+            Fresh();
+            Check(windowDpi == GetDpiForWindow(handle));
+            return new { status = "observed", stamp, view, canvas, windowDpi };
+        }
         Check(view.Anchor != null && request.Stamp == stamp && request.Field != null && request.Value != null);
         var before = Inspector.Resolve(rows, request.Field!, request.Value!);
         var target = targets[before.Key];

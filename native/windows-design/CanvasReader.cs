@@ -26,12 +26,13 @@ internal static class CanvasReader
     }
     // Chromium's control view flattens anonymous groups. Read the raw subtree
     // of the mounted drawing surface only, never the sidebar or web document.
-    public static List<CanvasEntry>? Read(AutomationElement root)
+    public static List<CanvasEntry>? Read(AutomationElement root, bool geometryOnly = false)
     {
         var cache = new CacheRequest { TreeScope = TreeScope.Subtree, TreeFilter = Automation.RawViewCondition };
         cache.Add(AutomationElement.ClassNameProperty);
         cache.Add(AutomationElement.BoundingRectangleProperty);
-        foreach (var property in new[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty,
+        if (!geometryOnly) cache.Add(AutomationElement.NameProperty);
+        foreach (var property in new[] { AutomationElement.ControlTypeProperty,
             AutomationElement.IsPasswordProperty, AutomationElement.IsOffscreenProperty, AutomationElement.RuntimeIdProperty })
             cache.Add(property);
         var cameras = new List<AutomationElement>();
@@ -58,7 +59,7 @@ internal static class CanvasReader
             if (c.IsPassword || depth > 96 || entries.Count >= 8192) return false;
             var role = c.ControlType.ProgrammaticName.Split('.').Last();
             if (role is not ("Group" or "Text" or "Image")) return false;
-            var text = role == "Text" ? c.Name : null;
+            var text = role == "Text" && !geometryOnly ? c.Name : null;
             if (text?.Length > 16384 || (budget -= text?.Length ?? 0) < 0) return false;
             var key = string.Join(".", (int[])node.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty));
             var index = entries.Count;

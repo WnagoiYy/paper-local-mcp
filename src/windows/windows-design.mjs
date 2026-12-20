@@ -249,7 +249,7 @@ export function designServer(
   const inspect = async () => {
     const packet = await send({ op: 'inspect', ...(requestedFile && { fileId: requestedFile }) })
     const result = surface(packet)
-    if (background) {
+    if (background || writable) {
       result.canvas = packet.canvas
       result.windowDpi = packet.windowDpi
     }

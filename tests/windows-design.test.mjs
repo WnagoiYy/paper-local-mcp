@@ -91,6 +91,32 @@ async function open(t, options = {}) {
     c('update_styles', { fileId, updates: [{ nodeIds: selection.nodeIds, styles }], prepareOnly })
   return { selection, c, sent, state, update, expire: () => (now += 45001) }
 }
+test('resize compares screen bounds independently of the inspector', async (t) => {
+  const { state, update } = await open(t, {
+    onChange(s) {
+      s.canvas[0].screenBounds.width++
+    },
+  })
+  state.windowDpi = 96
+  state.view.rows.push(
+    ...['Button', 'Text', 'Image', 'Button'].map((role, i) => ({
+      role,
+      key: String(20 + i),
+      name: ['100%', '100%', '', 'Share'][i],
+      value: null,
+      writable: false,
+    })),
+  )
+  state.canvas = [{ key: 'private', role: 'Group', screenBounds: { width: 128, height: 48 } }]
+  const result = await update({ width: 129 })
+  assert.equal(result.verified, true)
+  assert.deepEqual(result.completed[0].resizeEvidence, {
+    observation: 'single-match',
+    candidateCount: 1,
+    expectedDeltaPx: 1,
+    observedDeltaPx: 1,
+  })
+})
 test('foreground read, CSS conversion, preview, readback and one-shot update', async (t) => {
   const { selection, c, sent, update } = await open(t)
   assert.deepEqual(selection.visibleLayerNames, ['Card'])

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { resizeEvidence } from './canvas-resize.mjs'
 import { z } from 'zod'
 import { same, toFields } from '../desktop/batch-styles.mjs'
 import { completePaint } from '../design/paint.mjs'
@@ -104,7 +105,13 @@ export async function applyStyles({ s, ref, plan, send, inspect, now, refreshed 
       )
       const expected = stage.rows.map((r) => (r.key === field.key ? { ...r, value: observed } : r))
       check(isDeepStrictEqual(expected, after.rows), 'Other controls changed')
-      completed.push({ ...change, observed })
+      completed.push({
+        ...change,
+        observed,
+        ...(['width', 'height'].includes(property) && {
+          resizeEvidence: resizeEvidence(stage, after, property),
+        }),
+      })
       stage = after
       pending = undefined
       if (completed.length < changes.length)
