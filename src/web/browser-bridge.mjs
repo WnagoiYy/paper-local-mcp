@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { parseBody } from '../design/text-update.mjs'
+import { renderedJSX } from './rendered-jsx.mjs'
 
 export function makeBridge() {
   let listener,
@@ -146,6 +147,27 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   const nodeId = z.string().regex(/^[\w.@%\[\]-]{1,256}$/)
   const scope = { fileId: id, pageId: id.optional() }
   const targeted = { ...scope, nodeIds: z.array(nodeId).min(1).max(20) }
+  for (const method of ['get_jsx', 'export_jsx']) {
+    const react = method === 'export_jsx'
+    register(
+      method,
+      'Read a rendered subtree as static JSX or a default React component. Up to 200 marked nodes. Assets and instance definitions are omitted.',
+      {
+        ...scope,
+        nodeId,
+        styles: z.enum(['inline', 'tailwind']).default('inline'),
+        ...(!react && {
+          includeRootPositioning: z.boolean().optional(),
+          expandInstances: z.boolean().optional(),
+        }),
+      },
+      async (args) => {
+        if (args.expandInstances)
+          throw Error('Cannot resolve component definitions from rendered nodes')
+        return renderedJSX(await bridge.send('rendered_subtree', args), args, react)
+      },
+    )
+  }
   for (const method of ['get_children', 'get_tree_summary', 'find_nodes']) {
     register(
       method,

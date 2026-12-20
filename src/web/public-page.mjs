@@ -61,6 +61,7 @@ export function publicReader(
           'get_node_info',
           'get_computed_styles',
           'find_nodes',
+          'rendered_subtree',
         ].includes(method)
       )
         throw Error('Public page read unavailable')

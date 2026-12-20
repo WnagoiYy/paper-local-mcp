@@ -79,7 +79,7 @@ export function exportNodeModule(root, styles = 'inline', { resolveLink, compone
     }
     const children = n.children.map((c) => prepare(c, n))
     if (n.imageFill) missingAssets.push({ layer: n.row.name, kind: 'imageFill' })
-    if (n.children.length && n.style.gap == null) {
+    if (n.children.length && n.style.gap == null && !n.style.display) {
       if (n.children.every(hasOffset)) {
         style.position = 'relative'
         freeLayouts.push(n.row.name)

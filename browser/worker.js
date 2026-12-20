@@ -67,6 +67,7 @@ async function connect(code) {
             'get_children',
             'get_tree_summary',
             'find_nodes',
+            'rendered_subtree',
             'get_selection',
             'get_node_info',
             'get_computed_styles',

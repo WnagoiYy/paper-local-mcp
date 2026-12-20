@@ -229,6 +229,15 @@ test(
         'Sky blue',
       )
       assert.equal((await call('find_nodes', { ...textArgs, textValue: 'Sky blue*blue' })).total, 0)
+      const branch = { fileId: 'test', nodeId: 'card' }
+      const markup = await call('get_jsx', branch)
+      assert.equal(markup.count, 3)
+      assert.equal(markup.jsx.split('Sky blue').length, 2)
+      assert.match((await call('export_jsx', { ...branch, styles: 'tailwind' })).code, /className=/)
+      await assert.rejects(
+        call('get_jsx', { ...branch, expandInstances: true }),
+        /component definitions/,
+      )
       await page.evaluate(() => document.querySelector('section').remove())
       await select('#other')
       await assert.rejects(call('get_selection'), /visible canvas/)

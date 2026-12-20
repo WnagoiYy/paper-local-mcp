@@ -43,7 +43,6 @@ Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，�
 ## 源码目录
 
 - `docs/` 存放专题文档和接口清单，`native/` 存放 Windows 辅助程序及其测试。
-
 - `src/server/` 负责本地草稿和服务注册，`src/design/` 放节点、文字和样式处理。
 - `src/web/` 负责网页连接，`browser/` 是可以单独加载的扩展。
 - `src/windows/` 和 `src/desktop/` 分别负责 Windows 服务和桌面适配器，`src/export/` 负责代码和文件导出。
@@ -62,9 +61,9 @@ Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，�
 - 需要完整静态 JSX 树的批量生成、样式检查和导出时，用独立草稿服务。草稿文件存入 SQLite，不会自动写入 Paper。
 - [浏览器扩展](docs/BROWSER.md) 是实验功能。离线 Edge 页面已通过空白输入、多行中文替换与撤销测试，尚未在真实 Paper 网页验证。默认关闭。
 
-当前 server.mjs 不启动 Paper CLI，不调用官方 MCP，不读取或写入剪贴板。历史入口已分离，旧环境变量 PAPER_LOCAL_LEGACY 对本入口无效。既有独立的官方 paper 配置未改动。当前源码的 paper_local 会话应能返回 independent=true、liveTools=0、browserTools=11。
+当前 server.mjs 不启动 Paper CLI，不调用官方 MCP，不读取或写入剪贴板。历史入口已分离，旧环境变量 PAPER_LOCAL_LEGACY 对本入口无效。既有独立的官方 paper 配置未改动。当前源码的 paper_local 会话应能返回 independent=true、liveTools=0、browserTools=13。
 
-源码新增 [公开页面只读模式](docs/BROWSER.md) 和配对扩展模式。公开页面模式已用真实 Paper 样例验证，支持按节点 ID 查询子层、树摘要、文字和计算样式。结果限于已渲染的节点。v3.1.1 安装包不包含这两个独立入口。
+源码新增 [公开页面只读模式](docs/BROWSER.md) 和配对扩展模式。公开页面模式已用真实 Paper 样例验证，支持按节点 ID 查询子层、树摘要、文字和计算样式，并导出 JSX 或 React 组件。结果限于已渲染的节点。v3.1.1 安装包不包含这两个独立入口。
 
 若只需要公开网页查询，可直接安装已验证的 GitHub 源码版本。Windows 需要 Edge，其他系统需要 Chrome。源码安装不包含 Windows 原生辅助程序的编译产物。
 
@@ -87,7 +86,7 @@ Codex 先调用 get_guide 和 desktop_guide。按照 [桌面连接说明](docs/D
 
 | 路径 | 工具范围 | 关键限制 |
 |---|---|---|
-| 本机 stdio | 29 个本地工具、1 个图片预览工具、2 个快照工具、11 个可选浏览器工具和 connection_status | 本地草稿 ID 只用于草稿 |
+| 本机 stdio | 29 个本地工具、1 个图片预览工具、2 个快照工具、13 个可选浏览器工具和 connection_status | 本地草稿 ID 只用于草稿 |
 | 电脑操作宿主 | 107 个读取、编辑及分步操作工具，支持按层级批量展开多个分支，跨会话重新定位已核对的可见图层 | 需要可操作窗口。图层引用依赖可见图层列表，受布局和界面语言影响 |
 | [读取已有画板](docs/DESKTOP.md#按需读取已有画板) | inspect_subtree 核对可见行、直接父级、正文和样式，生成树摘要与 JSX。7 个查询和导出入口可复用同一份快照 | 首次读取会切换选区，逐步确认。快照只保留本次会话最近 4 份，不包含未展开的内容 |
 | [关联项目组件](docs/DESKTOP.md#关联项目组件) | set_component_link 核对本地实现与调用示例。export_jsx 可[直接引用组件](examples/PageCount.linked.jsx) | 仅无参静态组件。关联保存在本地，Paper 与协作者看不到 |

@@ -60,6 +60,7 @@
   "files": [
     "src/**/*.mjs",
     "cli.mjs",
+    "client.mjs",
     "desktop.mjs",
     "server.mjs",
     "windows-design-server.mjs",

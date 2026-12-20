@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { transformSync } from '@babel/core'
+import jsxTransform from '@babel/plugin-transform-react-jsx'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fileURLToPath } from 'node:url'
@@ -89,6 +91,23 @@ test(
       assert.match(detail.nodes[0].textContent, /library/i)
       assert.match(css.nodes[0].styles.fontSize, /px$/)
       assert.equal(child.complete, false)
+      const root = child.parents[0].parentId
+      assert.ok(root)
+      const jsx = await call('get_jsx', { nodeId: root, includeRootPositioning: true })
+      assert.ok(jsx.count >= 3)
+      assert.match(jsx.jsx, /library/i)
+      assert.match(jsx.jsx, /"flexDirection":"column"/)
+      assert.match(jsx.jsx, /"position":"absolute"/)
+      const component = await call('export_jsx', { nodeId: root })
+      assert.equal(component.count, jsx.count)
+      assert.match(component.code, /export default function/)
+      assert.match(component.code, /"fontSize":"\d+(?:\.\d+)?px"/)
+      const compiled = transformSync(component.code, {
+        configFile: false,
+        babelrc: false,
+        plugins: [jsxTransform],
+      })
+      assert.match(compiled.code, /React.createElement/)
     } finally {
       await c.close()
     }

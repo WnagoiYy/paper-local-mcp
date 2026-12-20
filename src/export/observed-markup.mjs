@@ -79,7 +79,7 @@ export function observedJSX(
     const isText = n.row.type === 'text'
     const tag = isText ? 'span' : 'div'
     const style = { ...observedStyle(n.props), ...n.style }
-    if (isText && /  |\n/.test(n.text ?? '')) style.whiteSpace = 'pre-wrap'
+    if (isText && /  |\n/.test(n.text ?? '')) style.whiteSpace ??= 'pre-wrap'
     if (n === root && includeRootPositioning) {
       if (![n.props.x, n.props.y].every((v) => /^-?\d+(?:\.\d+)?$/.test(v ?? '')))
         throw Error('Root position unavailable in the inspector')
@@ -88,8 +88,8 @@ export function observedJSX(
     if (react) {
       if (n.props.width === 'Fit') style.width = 'fit-content'
       if (n.props.height === 'Fit') style.height = 'fit-content'
-      if (isText) style.whiteSpace = 'pre-wrap'
-      style.boxSizing = 'border-box'
+      if (isText) style.whiteSpace ??= 'pre-wrap'
+      style.boxSizing ??= 'border-box'
     }
     if (!isText && style.gap !== undefined) {
       style.display = 'flex'

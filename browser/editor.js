@@ -21,7 +21,13 @@ export async function editorOperation({ path, method, args = {} }) {
     throw Error('Wrong file')
   if (args.pageId !== undefined && args.pageId !== page.pageId) throw Error('Wrong page')
   if (
-    ['get_basic_info', 'get_children', 'get_tree_summary', 'find_nodes'].includes(method) ||
+    [
+      'get_basic_info',
+      'get_children',
+      'get_tree_summary',
+      'find_nodes',
+      'rendered_subtree',
+    ].includes(method) ||
     args.nodeIds
   ) {
     // Rebuild on demand. Never use a DOM id, label, indentation or sibling order as a node id.
@@ -140,6 +146,50 @@ export async function editorOperation({ path, method, args = {} }) {
         total: matches.length,
         truncated: matches.length > 100,
       }
+    }
+    if (method === 'rendered_subtree') {
+      const rows = []
+      function collect(r, parentId, depth) {
+        if (rows.length >= 200 || depth > 40) throw Error('Select a smaller rendered branch')
+        const el = r.el
+        const css = getComputedStyle(el)
+        const text = textOf(r)
+        const style = {}
+        function take(names) {
+          for (const key of names.split(' ')) if (css[key]) style[key] = css[key]
+        }
+        take('display width height boxSizing')
+        if (css.position !== 'static') {
+          take('position')
+          if (css.position === 'absolute' || css.position === 'relative') take('left top')
+        }
+        if (css.display.includes('flex'))
+          take('flexDirection flexWrap justifyContent alignItems rowGap columnGap')
+        if (css.flexShrink !== '1') take('flexShrink')
+        if (css.flexGrow !== '0') take('flexGrow')
+        if (css.alignSelf !== 'auto') take('alignSelf')
+        if (css.transform !== 'none') take('transform transformOrigin')
+        if (css.borderStyle !== 'none') take('border')
+        if (css.backgroundColor !== 'rgba(0, 0, 0, 0)') take('backgroundColor')
+        if (css.overflow !== 'visible') take('overflow')
+        if (css.opacity !== '1') take('opacity')
+        if (css.boxShadow !== 'none') take('boxShadow')
+        for (const k of ['padding', 'margin', 'borderRadius']) if (css[k] !== '0px') take(k)
+        if (text !== undefined)
+          take(
+            'fontFamily fontSize fontWeight fontStyle lineHeight letterSpacing textAlign whiteSpace color textDecoration',
+          )
+        const asset =
+          css.backgroundImage !== 'none' ||
+          el.matches('img,svg,video,canvas,[data-has-image]') ||
+          [...el.querySelectorAll('img,svg,video,canvas')].some(
+            (media) => media.closest(selector) === el,
+          )
+        rows.push({ id: r.id, name: r.name, parentId, text, style, asset })
+        for (const child of r.children) collect(child, r.id, depth + 1)
+      }
+      collect(lookup(args.nodeId), null, 0)
+      return { ...page, rows }
     }
     const targets = args.nodeIds.map(lookup)
     if (method === 'get_node_info')
