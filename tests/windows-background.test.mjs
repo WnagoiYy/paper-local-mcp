@@ -140,6 +140,12 @@ test(
           assert.deepEqual(parent, direct)
           assert.equal(summary.id, match.nodeId)
           assert.equal(parent.children.length, match.observedChildCount)
+          const scoped = await call('find_nodes', { fileId, nodeId: selected.id, textValue: '*' })
+          const branch = await call('find_nodes', { fileId, nodeId: match.nodeId, textValue: '*' })
+          assert.equal(scoped.selectionId, selected.id)
+          assert.deepEqual(scoped.nodes, branch.nodes)
+          assert.equal(scoped.total, branch.total)
+          console.log('Selection text fragments', scoped.total)
           if (
             !node.props.fontSize &&
             match.observedChildCount &&

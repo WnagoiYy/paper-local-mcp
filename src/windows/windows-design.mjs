@@ -315,6 +315,7 @@ export function designServer(
       ticket = undefined
       throw Error('Window, selection or inspector changed. Read get_selection again.')
     }
+    if (ref.canvasCandidate) recheckCandidate(s, ref)
     return { s, ref }
   }
   function recheckCandidate(s, ref) {
@@ -332,6 +333,7 @@ export function designServer(
       identity: s.identity,
       stamp: s.stamp,
       file: s.data.fileId,
+      ...(background && { canvasCandidate: canvas.selection(s, true) }),
       deadline: now() + 45000,
     }
   }
@@ -354,6 +356,7 @@ export function designServer(
         textTicket = undefined
         ticket = issue(s)
       }
+      if (ticket.canvasCandidate) recheckCandidate(s, ticket)
       return { s, ref: ticket }
     },
     async textInfo(a) {
@@ -410,7 +413,6 @@ export function designServer(
         )
         if (name === 'get_selection' && s.eligible) {
           ticket = issue(s)
-          if (background) ticket.canvasCandidate = canvas.selection(s)
         }
         let stylePreview
         if (background && a.previewStyles) {
@@ -504,7 +506,7 @@ export function designServer(
   tool(
     'find_nodes',
     background
-      ? 'Search canvas text fragments with textValue, typography filters and optional wc1 subtree nodeId, or sidebar labels with namePattern. Use * wildcards. Results are partial and read-only.'
+      ? 'Search canvas text fragments with textValue and optional typography filters. Supply a wc1 subtree or wd1 selection nodeId to restrict text search to one branch. A wd1 selection requires a current geometry candidate. Use namePattern for sidebar labels. Results are partial and read-only.'
       : 'Search visible layer names with namePattern, selected inspector styles with filters, or a previously selected text editor line with textValue. Supports * wildcards. Only the current page is observed. wr1 references are read-only. Never infer absence from an incomplete result.',
     {
       ...findSchema(fileId, pageId),
@@ -512,13 +514,26 @@ export function designServer(
         nodeId: z.union([findSchema(fileId, pageId).nodeId, canvasId]).optional(),
       }),
     },
-    async (a) =>
-      background &&
-      (a.nodeId?.startsWith('wc1.') ||
-        (!a.nodeId &&
-          (a.textValue !== undefined || (a.filters?.length && a.namePattern === undefined))))
+    async (request) => {
+      // A node reference already fixes the file and page. Only page-wide searches use pageId.
+      const a = request.nodeId ? { ...request, pageId: undefined } : request
+      if (background && a.nodeId?.startsWith('wd1.') && a.textValue !== undefined) {
+        const { s, ref } = await current({ fileId: a.fileId, nodeIds: [a.nodeId] })
+        check(ref.canvasCandidate, 'No matching canvas root. Read get_selection again.')
+        const candidate = ref.canvasCandidate
+        return {
+          ...canvas.read(s, { ...a, nodeId: candidate.nodeId }, 'find_nodes'),
+          selectionId: ref.id,
+          canvasCandidate: candidate,
+        }
+      }
+      return background &&
+        (a.nodeId?.startsWith('wc1.') ||
+          (!a.nodeId &&
+            (a.textValue !== undefined || (a.filters?.length && a.namePattern === undefined))))
         ? canvas.read(await inspect(), a, 'find_nodes')
-        : search.find(a),
+        : search.find(a)
+    },
   )
   for (const method of ['get_children', 'get_tree_summary']) {
     const summary = method === 'get_tree_summary'
@@ -542,7 +557,7 @@ export function designServer(
           const { s, ref } = await current(a)
           const pos = s.layerRows.findIndex((r) => r.selected)
           if (background && ref.canvasCandidate && !(s.structured && pos >= 0)) {
-            const candidate = recheckCandidate(s, ref)
+            const candidate = ref.canvasCandidate
             return {
               ...canvas.read(s, { ...a, nodeIds: [candidate.nodeId] }, method),
               selectionId: ref.id,
@@ -611,7 +626,8 @@ export function designServer(
             'Mixed or unknown typography. Select a single text layer.',
           )
           if (background && a.includeCanvasCandidate) {
-            const candidate = recheckCandidate(s, ref)
+            const candidate = ref.canvasCandidate
+            check(candidate, 'No matching canvas root. Read get_selection again.')
             check(!props.fontSize, 'Cannot bind text inspector values to a canvas group')
             const result = canvas.read(s, { ...a, nodeId: candidate.nodeId }, name, {
               layerName,

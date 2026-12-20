@@ -50,7 +50,7 @@ const scope =
   'Read-only desktop accessibility tree. Groups and text fragments may differ from Paper design nodes.'
 export function canvasTree(now) {
   const sessions = new Map()
-  function catalog(s, refresh = false) {
+  function catalog(s, refresh = false, newSelection = false) {
     const { fileId, pageId } = s.data
     const prior = sessions.get(fileId)
     if (!s.canvas) {
@@ -61,7 +61,8 @@ export function canvasTree(now) {
     const digest = createHash('sha256')
       .update(JSON.stringify([s.view.session, pageId, scale, s.cameraBounds, s.canvas]))
       .digest('hex')
-    if (prior && prior.digest === digest && prior.until > now()) return prior
+    const reusable = prior && prior.digest === digest && prior.until > now()
+    if (reusable && !newSelection) return prior
     sessions.delete(fileId)
     if (!refresh) return
     const list = entries.parse(s.canvas)
@@ -98,6 +99,9 @@ export function canvasTree(now) {
       ;(parent ? parent.children : roots).push(node)
     }
     const batch = { fileId, pageId, digest, byId, nodes, roots, scale, until: now() + 45000 }
+    // Retain the previous generation for callers still reading get_basic_info
+    // references. Its original deadline never moves and changes drop both.
+    if (reusable) batch.previous = { ...prior, previous: undefined }
     if (sessions.size >= 5) sessions.delete(sessions.keys().next().value)
     sessions.set(fileId, batch)
     return batch
@@ -127,12 +131,11 @@ export function canvasTree(now) {
     }
   }
   function read(s, a, method, inspector) {
-    const b = catalog(
-      s,
-      method === 'get_font_family_info' || (method === 'find_nodes' && !a.nodeId),
-    )
+    let b = catalog(s, method === 'get_font_family_info' || (method === 'find_nodes' && !a.nodeId))
     if (!b || a.fileId !== b.fileId || (a.pageId && a.pageId !== b.pageId))
       throw Error('Canvas unavailable or changed. Read get_basic_info again.')
+    const requested = a.nodeId ?? a.nodeIds?.[0]
+    if (requested && b.previous?.until > now() && b.previous.byId.has(requested)) b = b.previous
     const get = (id) => {
       const n = b.byId.get(id)
       if (!n) throw Error('Unknown canvas reference. Read get_basic_info again.')
@@ -277,8 +280,8 @@ export function canvasTree(now) {
       ),
     }
   }
-  function selection(s) {
-    const batch = catalog(s, true)
+  function selection(s, newSelection = false) {
+    const batch = catalog(s, true, newSelection)
     if (batch) return matchCanvasRoot(batch, s.cameraBounds, s.data.props)
   }
   return { info, read, selection }

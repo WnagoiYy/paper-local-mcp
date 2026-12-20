@@ -123,12 +123,42 @@ test('combined exports are opt-in and reject changed canvas contents even with t
       role: 'Text',
       parent: 0,
       text: 'Seven',
+      styles: { fontWeight: '600' },
       offscreen: false,
       screenBounds: { x: 100, y: 114, width: 42, height: 20 },
     },
   ]
+  state.canvas.push({
+    ...state.canvas[1],
+    key: 'other',
+    parent: null,
+    screenBounds: { x: 400, y: 100, width: 42, height: 20 },
+  })
   const s = await c('get_selection')
   const plain = { fileId, nodeId: s.nodeIds[0] }
+  const query = {
+    ...plain,
+    textValue: 'Sev*',
+    filters: [{ styleName: 'fontWeight', styleValue: '600' }],
+  }
+  assert.equal((await c('find_nodes', { fileId, textValue: 'Seven' })).total, 2)
+  const scoped = await c('find_nodes', query)
+  assert.equal(scoped.total, 1)
+  assert.equal(scoped.nodes[0].parentId, s.canvasCandidate.nodeId)
+  assert.equal(scoped.selectionId, plain.nodeId)
+  assert.equal(scoped.canvasCandidate.identityVerified, false)
+  assert.equal(
+    (await c('find_nodes', { ...query, filters: [{ styleName: 'fontWeight', styleValue: '700' }] }))
+      .total,
+    0,
+  )
+  assert.equal((await c('find_nodes', { ...query, pageId: 'ignored' })).total, 1)
+  assert.equal(
+    (await c('find_nodes', { ...query, nodeId: s.canvasCandidate.nodeId, pageId: 'ignored' }))
+      .total,
+    1,
+  )
+  await assert.rejects(c('find_nodes', { fileId, textValue: 'Seven', pageId: 'wrong' }))
   const combined = { ...plain, includeCanvasCandidate: true }
   assert.doesNotMatch((await c('get_jsx', plain)).jsx, /Seven/)
   const markup = await c('get_jsx', { ...combined, includeRootPositioning: true })
@@ -142,8 +172,17 @@ test('combined exports are opt-in and reject changed canvas contents even with t
   assert.doesNotMatch(module.code, /absolute/)
   await assert.rejects(c('get_jsx', { ...combined, nodeId: s.canvasCandidate.nodeId }), /wd1/)
   state.canvas[1].text = 'Changed'
+  await assert.rejects(c('find_nodes', query), /Canvas changed/)
+  await assert.rejects(c('get_node_info', { fileId, nodeIds: s.nodeIds }), /Canvas changed/)
+  await assert.rejects(c('get_computed_styles', { fileId, nodeIds: s.nodeIds }), /Canvas changed/)
   await assert.rejects(c('get_jsx', combined), /Canvas changed/)
   await assert.rejects(c('export_jsx', combined), /Canvas changed/)
+  state.cameraBounds = null
+  const unmatched = await c('get_selection')
+  await assert.rejects(
+    c('find_nodes', { ...query, nodeId: unmatched.nodeIds[0] }),
+    /No matching canvas root/,
+  )
 })
 test('instance selection preserves observed flex, clipping and fit sizing through JSX', async (t) => {
   const { state, c } = await open(t)

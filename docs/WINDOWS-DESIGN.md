@@ -111,6 +111,12 @@ get_basic_info 和 get_selection 返回 visibleLayers，最多显示 100 行。w
 
 ## 查找节点
 
+在后台只读模式中，可以把 get_selection 的 `nodeIds[0]` 直接传给 find_nodes 的 `nodeId`。用 `textValue: "*"` 查找选区候选子树里的所有文字片段，也可同时传入字体、字号或颜色过滤条件。所有条件必须命中同一个片段。响应中的 selectionId 和 canvasCandidate 记录本次查询范围。候选不唯一或已经变化时查询会失败，不会扩大到整个页面。
+
+同时传入 nodeId 和 pageId 时，find_nodes 优先使用 nodeId。引用仍需匹配文件和原始页面快照。对于已经关联画布候选的选区，get_node_info、get_computed_styles 和导出操作也会重新核对画布。发现变化后需要重新调用 get_selection。
+
+新选区会取得一批新的画布引用，最长有效 45 秒。画布快照相同时，服务也保留上一批引用直到原定过期时间。一次批量读取请使用同一批引用。切换页面、改变画布或再次更换引用批次可能使旧引用提前失效。
+
 find_nodes 的 namePattern 用 * 匹配可见图层名。结果最多返回 100 行，wr1 引用可供 get_node_info 批量查看。filters 对当前选区的可见属性做联合匹配，返回的 wd1 引用可交给 update_styles。用 textEditor 全选后，textValue 可查已核对的正文。三类结果都不代表全文件搜索，名称不能代替正文。
 
 ## 样式

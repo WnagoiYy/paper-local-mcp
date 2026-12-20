@@ -69,6 +69,23 @@ test('selection projection needs a unique visible root, matching position and bo
   s.cameraBounds = undefined
   assert.equal(tree.selection(s), undefined)
 })
+test('a fresh selection gets a full lifetime without renewing earlier canvas IDs', () => {
+  let time = 0
+  const tree = canvasTree(() => time)
+  const s = sample()
+  const old = tree.info(s).canvasRoots[0].id
+  time = 44000
+  tree.selection(s, true)
+  const fresh = tree.info(s).canvasRoots[0].id
+  const read = (id) => tree.read(s, { fileId: 'file', nodeIds: [id] }, 'get_children')
+  assert.notEqual(old, fresh)
+  assert.equal(read(old).expiresAt, 45000)
+  time = 45000
+  assert.throws(() => read(old))
+  assert.equal(read(fresh).expiresAt, 89000)
+  time = 89000
+  assert.throws(() => read(fresh))
+})
 test('read actual edges, retain duplicate text, scope search to a branch and respect depth', () => {
   const s = sample(),
     tree = canvasTree(() => 0)
