@@ -2,6 +2,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { canvasTree, canvasIds, canvasId } from './canvas-tree.mjs'
+import { familyNames, localFontInfo } from '../design/local-fonts.mjs'
 import { observedJSX } from '../export/observed-markup.mjs'
 import { exportNodeModule } from '../export/node-module.mjs'
 import { reads as historyReads, rebuild } from '../desktop/desktop-snapshots.mjs'
@@ -336,6 +337,16 @@ export function designServer(
       return textObservation(a.fileId, id)
     },
   })
+  if (background)
+    tool(
+      'get_font_family_info',
+      'Compare observed desktop text fragments and weights with locally installed font metadata. The desktop can use fonts missing from the OS.',
+      { fileId, pageId: pageId.optional(), familyNames },
+      async (a) => {
+        const { scope: localScope, ...fonts } = await localFontInfo(a.familyNames)
+        return { ...canvas.read(await inspect(), a, 'get_font_family_info'), ...fonts, localScope }
+      },
+    )
   for (const name of ['get_selection', 'get_basic_info']) {
     tool(
       name,
@@ -391,7 +402,9 @@ export function designServer(
   for (const name of ['get_node_info', 'get_computed_styles']) {
     tool(
       name,
-      'Recheck one foreground selection and visible inspector fields.' +
+      (background
+        ? 'Read wc1 canvas screen bounds and available text typography. Screen pixels are not canvas dimensions.'
+        : 'Recheck one foreground selection and visible inspector fields.') +
         (name === 'get_node_info'
           ? ' Pass up to 100 wr1 references for read-only visible row names.'
           : ''),
@@ -405,9 +418,11 @@ export function designServer(
                 ...(background ? [canvasIds] : []),
                 ...(textAdapter ? [z.array(textId).length(1)] : []),
               ])
-            : textAdapter
-              ? z.union([nodeIds, z.array(textId).length(1)])
-              : nodeIds,
+            : background
+              ? z.union([nodeIds, canvasIds])
+              : textAdapter
+                ? z.union([nodeIds, z.array(textId).length(1)])
+                : nodeIds,
       },
       async (a) => {
         if (background && a.nodeIds[0].startsWith('wc1.'))
@@ -442,7 +457,7 @@ export function designServer(
   tool(
     'find_nodes',
     background
-      ? 'Search canvas text fragments with textValue and optional wc1 subtree nodeId, or sidebar labels with namePattern. Use * wildcards. Results are partial and read-only.'
+      ? 'Search canvas text fragments with textValue, typography filters and optional wc1 subtree nodeId, or sidebar labels with namePattern. Use * wildcards. Results are partial and read-only.'
       : 'Search visible layer names with namePattern, selected inspector styles with filters, or a previously selected text editor line with textValue. Supports * wildcards. Only the current page is observed. wr1 references are read-only. Never infer absence from an incomplete result.',
     {
       ...findSchema(fileId, pageId),
@@ -451,7 +466,10 @@ export function designServer(
       }),
     },
     async (a) =>
-      background && (a.nodeId?.startsWith('wc1.') || (!a.nodeId && a.textValue !== undefined))
+      background &&
+      (a.nodeId?.startsWith('wc1.') ||
+        (!a.nodeId &&
+          (a.textValue !== undefined || (a.filters?.length && a.namePattern === undefined))))
         ? canvas.read(await inspect(), a, 'find_nodes')
         : search.find(a),
   )
@@ -491,14 +509,20 @@ export function designServer(
     const react = name === 'export_jsx'
     tool(
       name,
-      (react ? 'Export a default React component' : 'Read static JSX') +
-        ' for one foreground selection. Includes only verified inspector values and explicitly selected text. No child, asset or component discovery.' +
-        (textAdapter
-          ? ' Use textEditor:true in get_selection for text content.'
-          : ' Enable --read-text to include a selected line.'),
+      background
+        ? 'Export a wc1 canvas subtree as JSX with observed text and typography only. Layout, fills and image bytes are unavailable.'
+        : (react ? 'Export a default React component' : 'Read static JSX') +
+            ' for one foreground selection. Includes only verified inspector values and explicitly selected text. No child, asset or component discovery.' +
+            (textAdapter
+              ? ' Use textEditor:true in get_selection for text content.'
+              : ' Enable --read-text to include a selected line.'),
       {
         fileId,
-        nodeId: textAdapter ? z.union([designId, textId]) : designId,
+        nodeId: background
+          ? z.union([designId, canvasId])
+          : textAdapter
+            ? z.union([designId, textId])
+            : designId,
         styles: z.enum(['inline', 'tailwind']).optional(),
         ...(!react && {
           includeRootPositioning: z.boolean().optional(),
@@ -506,6 +530,7 @@ export function designServer(
         }),
       },
       async (a) => {
+        if (background && a.nodeId.startsWith('wc1.')) return canvas.read(await inspect(), a, name)
         check(!a.expandInstances, 'Cannot expand instances through the foreground inspector')
         let props, layerName, page, text
         if (a.nodeId.startsWith('wt1.')) {

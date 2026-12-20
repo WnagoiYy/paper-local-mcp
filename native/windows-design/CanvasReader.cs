@@ -1,15 +1,36 @@
 using System.Windows.Automation;
 
-internal record CanvasEntry(string Key, int? Parent, string Role, string? Text, bool Offscreen);
+internal record ScreenBox(double X, double Y, double Width, double Height);
+internal record CanvasEntry(string Key, int? Parent, string Role, string? Text, bool Offscreen,
+    ScreenBox? ScreenBounds, Dictionary<string,string>? Styles);
 
 internal static class CanvasReader
 {
+    static Dictionary<string,string>? Typography(AutomationElement node, string text)
+    {
+        if (!node.TryGetCurrentPattern(TextPattern.Pattern, out var pattern)) return null;
+        var range = ((TextPattern)pattern).DocumentRange;
+        if (range.GetText(16385) != text) return null;
+        var style = new Dictionary<string,string>();
+        if (range.GetAttributeValue(TextPattern.FontNameAttribute) is string font && font.Length is > 0 and <= 256)
+            style["fontFamily"] = font;
+        if (range.GetAttributeValue(TextPattern.FontSizeAttribute) is double points && points is > 0 and <= 4096)
+            style["fontSize"] = (points * 96 / 72).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture) + "px";
+        if (range.GetAttributeValue(TextPattern.FontWeightAttribute) is int weight && weight is >= 1 and <= 1000)
+            style["fontWeight"] = weight.ToString();
+        if (range.GetAttributeValue(TextPattern.IsItalicAttribute) is bool italic)
+            style["fontStyle"] = italic ? "italic" : "normal";
+        if (range.GetAttributeValue(TextPattern.ForegroundColorAttribute) is int rgb && rgb is >= 0 and <= 0xffffff)
+            style["color"] = $"#{rgb & 255:x2}{(rgb >> 8) & 255:x2}{(rgb >> 16) & 255:x2}";
+        return style.Count > 0 && range.GetText(16385) == text ? style : null;
+    }
     // Chromium's control view flattens anonymous groups. Read the raw subtree
     // of the mounted drawing surface only, never the sidebar or web document.
     public static List<CanvasEntry>? Read(AutomationElement root)
     {
         var cache = new CacheRequest { TreeScope = TreeScope.Subtree, TreeFilter = Automation.RawViewCondition };
         cache.Add(AutomationElement.ClassNameProperty);
+        cache.Add(AutomationElement.BoundingRectangleProperty);
         foreach (var property in new[] { AutomationElement.NameProperty, AutomationElement.ControlTypeProperty,
             AutomationElement.IsPasswordProperty, AutomationElement.IsOffscreenProperty, AutomationElement.RuntimeIdProperty })
             cache.Add(property);
@@ -41,7 +62,11 @@ internal static class CanvasReader
             if (text?.Length > 16384 || (budget -= text?.Length ?? 0) < 0) return false;
             var key = string.Join(".", (int[])node.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty));
             var index = entries.Count;
-            entries.Add(new(key, parent, role, text, c.IsOffscreen));
+            var rect = c.BoundingRectangle;
+            var bounds = rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0 ? null :
+                new ScreenBox(rect.X, rect.Y, rect.Width, rect.Height);
+            entries.Add(new(key, parent, role, text, c.IsOffscreen, bounds,
+                text == null ? null : Typography(node, text)));
             if (node.CachedChildren is { } children)
                 foreach (AutomationElement child in children)
                     if (!Visit(child, index, depth + 1)) return false;

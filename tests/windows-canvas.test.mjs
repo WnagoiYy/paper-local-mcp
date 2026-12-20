@@ -44,6 +44,57 @@ test('read actual edges, retain duplicate text, scope search to a branch and res
     true,
   )
 })
+test('typography filters bind to one fragment and screen pixels never become design styles', () => {
+  const s = sample(),
+    tree = canvasTree(() => 0)
+  const styles = {
+    fontFamily: 'Test Family',
+    fontSize: '28px',
+    fontWeight: '570',
+    fontStyle: 'normal',
+    color: '#112233',
+  }
+  s.canvas[2].styles = styles
+  s.canvas[2].screenBounds = { x: -10, y: 34, width: 155, height: 18 }
+  s.canvas[3].styles = { ...styles, fontWeight: '300', color: '#abcdef' }
+  const info = tree.info(s)
+  assert.equal(info.canvasBoundsCount, 1)
+  assert.deepEqual(info.fontFamilies, ['Test Family'])
+  const find = (color) =>
+    tree.read(
+      s,
+      {
+        fileId: 'file',
+        textValue: '同名*',
+        filters: [
+          { styleName: 'fontWeight', styleValue: '570' },
+          { styleName: 'color', styleValue: color },
+        ],
+      },
+      'find_nodes',
+    )
+  assert.equal(find('#abcdef').total, 0)
+  const [match] = find('#112233').nodes
+  const read = tree.read(s, { fileId: 'file', nodeIds: [match.id] }, 'get_computed_styles')
+  assert.deepEqual(read.nodes[0].styles, styles)
+  assert.equal(read.nodes[0].screenBounds.x, -10)
+  const font = tree.read(
+    s,
+    { fileId: 'file', familyNames: ['test family'] },
+    'get_font_family_info',
+  )
+  assert.deepEqual(font.observedFamilies['test family'].weights, ['300', '570'])
+  const args = { fileId: 'file', nodeId: info.canvasRoots[0].id }
+  const exported = tree.read(s, args, 'export_jsx')
+  assert.match(exported.code, /Test Family/)
+  assert.doesNotMatch(exported.code, /155px/)
+  assert.throws(
+    () => tree.read(s, { ...args, includeRootPositioning: true }, 'get_jsx'),
+    /unavailable/,
+  )
+  s.canvas[2].styles = { ...styles, fontWeight: '900' }
+  assert.throws(() => tree.read(s, args, 'get_jsx'), /changed/)
+})
 test('canvas references reject changed text, session, parent, page, expiration or other file', () => {
   let now = 0
   const tree = canvasTree(() => now),

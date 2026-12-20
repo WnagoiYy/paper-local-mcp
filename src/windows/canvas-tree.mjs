@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
-import { glob } from '../design/node-search.mjs'
+import { matchObserved } from '../design/node-search.mjs'
+import { observedJSX } from '../export/observed-markup.mjs'
+import { exportNodeModule } from '../export/node-module.mjs'
 
 export const canvasId = z.string().regex(/^wc1\.[0-9a-f-]{36}$/)
 export const canvasIds = z.array(canvasId).min(1).max(100)
@@ -12,6 +14,33 @@ const entries = z
       role: z.enum(['Group', 'Text', 'Image']),
       text: z.string().max(16384).nullable(),
       offscreen: z.boolean(),
+      screenBounds: z
+        .object({
+          x: z.number().finite(),
+          y: z.number().finite(),
+          width: z.number().finite().positive(),
+          height: z.number().finite().positive(),
+        })
+        .nullish(),
+      styles: z
+        .object({
+          fontFamily: z.string().max(256).optional(),
+          fontSize: z
+            .string()
+            .regex(/^\d+(?:\.\d+)?px$/)
+            .optional(),
+          fontWeight: z
+            .string()
+            .regex(/^\d{1,4}$/)
+            .optional(),
+          fontStyle: z.enum(['normal', 'italic']).optional(),
+          color: z
+            .string()
+            .regex(/^#[0-9a-f]{6}$/i)
+            .optional(),
+        })
+        .strict()
+        .nullish(),
     }),
   )
   .max(8192)
@@ -53,6 +82,8 @@ export function canvasTree(now) {
         parentId: parent?.id ?? null,
         role: e.role,
         offscreen: e.offscreen,
+        ...(e.screenBounds && { screenBounds: e.screenBounds }),
+        ...(e.role === 'Text' && e.styles && { styles: e.styles }),
         readOnly: true,
         children: [],
         ...(e.text !== null && { textContent: e.text }),
@@ -73,17 +104,27 @@ export function canvasTree(now) {
   function info(s) {
     const b = catalog(s, true)
     if (!b) return { canvasAvailable: false }
+    const fontFamilies = [
+      ...new Set(b.nodes.map((n) => n.styles?.fontFamily).filter(Boolean)),
+    ].sort()
     return {
+      fontFamilies: fontFamilies.slice(0, 100),
+      fontFamiliesTruncated: fontFamilies.length > 100,
       canvasAvailable: true,
       canvasRoots: b.roots.slice(0, 100).map(describe),
       canvasRootCount: b.roots.length,
       canvasNodeCount: b.nodes.length,
+      canvasBoundsCount: b.nodes.filter((n) => n.screenBounds).length,
+      canvasTypographyCount: b.nodes.filter((n) => n.styles).length,
       canvasExpiresAt: b.until,
       canvasScope: scope,
     }
   }
   function read(s, a, method) {
-    const b = catalog(s, method === 'find_nodes' && !a.nodeId)
+    const b = catalog(
+      s,
+      method === 'get_font_family_info' || (method === 'find_nodes' && !a.nodeId),
+    )
     if (!b || a.fileId !== b.fileId || (a.pageId && a.pageId !== b.pageId))
       throw Error('Canvas unavailable or changed. Read get_basic_info again.')
     const get = (id) => {
@@ -92,20 +133,43 @@ export function canvasTree(now) {
       return n
     }
     const base = { fileId: b.fileId, pageId: b.pageId, complete: false, scope, expiresAt: b.until }
+    if (method === 'get_font_family_info') {
+      const normalize = (name) => name.normalize('NFC').toLowerCase()
+      const observedFamilies = Object.fromEntries(
+        a.familyNames.map((name) => {
+          const matches = b.nodes.filter(
+            (n) => n.styles?.fontFamily && normalize(n.styles.fontFamily) === normalize(name),
+          )
+          const weights = [
+            ...new Set(matches.map((n) => n.styles.fontWeight).filter(Boolean)),
+          ].sort((x, y) => Number(x) - Number(y))
+          return [
+            name,
+            {
+              fragmentCount: matches.length,
+              weights,
+              nodeIds: matches.slice(0, 100).map((n) => n.id),
+              truncated: matches.length > 100,
+            },
+          ]
+        }),
+      )
+      return { ...base, observedFamilies }
+    }
     if (method === 'find_nodes') {
       if (
-        a.filters?.length ||
         a.componentId !== undefined ||
         a.namePattern !== undefined ||
-        a.textValue === undefined
+        (!a.filters?.length && a.textValue === undefined)
       )
-        throw Error('Canvas search accepts textValue only')
+        throw Error('Canvas search accepts textValue and typography filters')
       const all = a.nodeId ? [get(a.nodeId)] : [...b.roots],
         matches = []
       for (const node of all) {
         all.push(...node.children)
-        if (node.role === 'Text' && glob(a.textValue, node.textContent))
-          matches.push(describe(node))
+        if (node.role !== 'Text') continue
+        const hit = matchObserved(a, { text: node.textContent, styles: node.styles ?? {} })
+        if (hit) matches.push({ ...describe(node), ...hit })
       }
       return {
         ...base,
@@ -114,7 +178,58 @@ export function canvasTree(now) {
         truncated: matches.length > 100,
       }
     }
+    if (method === 'get_jsx' || method === 'export_jsx') {
+      if (a.includeRootPositioning || a.expandInstances)
+        throw Error('Canvas layout coordinates and component definitions are unavailable')
+      let budget = 500
+      const omittedAssetNodes = []
+      function convert(n) {
+        if (--budget < 0) throw Error('Choose a smaller canvas branch')
+        if (n.role === 'Image') omittedAssetNodes.push(n.id)
+        const style = { ...n.styles }
+        if (
+          style.fontFamily &&
+          /[;{}<>\\\x00-\x1f]|(?:url|expression)\s*\(/i.test(style.fontFamily)
+        )
+          throw Error('Unsupported font name')
+        if (n.role === 'Text') style.whiteSpace = 'pre-wrap'
+        if (n.role === 'Text' && n.children.length) throw Error('Nested text ranges are ambiguous')
+        return {
+          id: n.id,
+          row: { type: n.role === 'Text' ? 'text' : 'unknown', name: n.role },
+          props: {},
+          style,
+          text: n.textContent,
+          children: n.children.map(convert),
+        }
+      }
+      const root = convert(get(a.nodeId))
+      const output =
+        method === 'get_jsx'
+          ? observedJSX(root, { layerNames: false, styles: a.styles })
+          : exportNodeModule(root, a.styles)
+      return {
+        ...output,
+        ...base,
+        nodeId: a.nodeId,
+        omittedAssetNodes,
+        coverage:
+          'Accessibility structure, text and available typography. No layout coordinates, background fills, image bytes or component definitions.',
+      }
+    }
     const targets = a.nodeIds.map(get)
+    if (method === 'get_computed_styles')
+      return {
+        ...base,
+        nodes: targets.map((n) => ({
+          nodeId: n.id,
+          styles: n.styles ?? {},
+          typographyAvailable: !!n.styles,
+          screenBounds: n.screenBounds,
+        })),
+        units:
+          'Screen pixels for screenBounds. Font sizes converted from accessibility points to CSS pixels.',
+      }
     if (method === 'get_node_info') return { ...base, nodes: targets.map(describe) }
     const summary = method === 'get_tree_summary'
     let remaining = 500

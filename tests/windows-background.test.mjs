@@ -5,6 +5,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { fileURLToPath } from 'node:url'
 import { designServer } from '../src/windows/windows-design.mjs'
 import { invoke } from '../client.mjs'
+import { parse } from '@babel/parser'
 
 test('background inspection cannot register mutation or text adapters', () => {
   for (const opt of [{ writable: true }, { textAdapter: {} }, { textWritable: true }])
@@ -54,6 +55,39 @@ test(
           const [leaf] = hits.nodes
           const check = await call('get_node_info', { fileId, nodeIds: [leaf.id] })
           assert.equal(check.nodes[0].textContent, leaf.textContent)
+          if (info.canvasTypographyCount) {
+            const styled = hits.nodes.find((n) => n.styles?.fontFamily)
+            assert.ok(styled)
+            const read = await call('get_computed_styles', { fileId, nodeIds: [styled.id] })
+            assert.deepEqual(read.nodes[0].styles, styled.styles)
+            assert.deepEqual(read.nodes[0].screenBounds, styled.screenBounds)
+            const family = await call('find_nodes', {
+              fileId,
+              filters: [{ styleName: 'fontFamily', styleValue: styled.styles.fontFamily }],
+            })
+            assert.ok(family.total > 0)
+            const font = styled.styles.fontFamily
+            assert.ok(info.fontFamilies.includes(font) || info.fontFamiliesTruncated)
+            const report = await call('get_font_family_info', { fileId, familyNames: [font] })
+            assert.equal(report.observedFamilies[font].fragmentCount, family.total)
+            assert.equal(typeof report.fontsPerFamily[font].available, 'boolean')
+            const branch = { fileId, nodeId: nodeIds[0] }
+            const markup = await call('get_jsx', branch)
+            const component = await call('export_jsx', branch)
+            assert.ok(markup.count >= parents[0].children.length + 1)
+            assert.equal(markup.count, component.count)
+            parse(component.code, { sourceType: 'module', plugins: ['jsx'] })
+            console.log(
+              'Typography',
+              info.canvasTypographyCount,
+              'bounds',
+              info.canvasBoundsCount,
+              'family matches',
+              family.total,
+              'JSX elements',
+              markup.count,
+            )
+          }
         }
         console.log(
           'Canvas elements',
