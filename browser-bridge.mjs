@@ -119,12 +119,16 @@ export function makeBridge() {
   return { open, close, status, send }
 }
 
-export function registerBrowser(server) {
+export function registerBrowser(server, { standalone = false } = {}) {
   const bridge = makeBridge()
   const register = (name, description, inputSchema, run) =>
-    server.registerTool('browser_' + name, { description, inputSchema }, async (args) => ({
-      content: [{ type: 'text', text: JSON.stringify(await run(args)) }],
-    }))
+    server.registerTool(
+      standalone && !['connect', 'disconnect', 'status'].includes(name) ? name : 'browser_' + name,
+      { description, inputSchema },
+      async (args) => ({
+        content: [{ type: 'text', text: JSON.stringify(await run(args)) }],
+      }),
+    )
   register(
     'connect',
     'Start an optional, short-lived loopback pairing for the Paper Local web extension. Give the user the one-time code privately.',
@@ -136,6 +140,21 @@ export function registerBrowser(server) {
     bridge.close()
     return bridge.status()
   })
+  const id = z.string().regex(/^[\w-]{1,128}$/)
+  const scope = { fileId: id, pageId: id.optional() }
+  const targeted = { ...scope, nodeIds: z.array(id).min(1).max(20) }
+  for (const method of ['get_children', 'get_tree_summary', 'find_nodes']) {
+    register(
+      method,
+      'Query rendered DOM node markers on the paired page. Only marked descendants are observable. Results are partial. find_nodes matches a name substring.',
+      method === 'find_nodes'
+        ? { ...scope, nodeId: id.optional(), name: z.string().max(200) }
+        : method === 'get_tree_summary'
+          ? { ...targeted, depth: z.number().int().min(0).max(10).default(3) }
+          : targeted,
+      (args) => bridge.send(method, args),
+    )
+  }
   for (const method of [
     'get_basic_info',
     'get_selection',
@@ -144,9 +163,16 @@ export function registerBrowser(server) {
   ]) {
     register(
       method,
-      'Read the paired Paper web page or the active editable text. get_selection issues a 45-second single-use reference.',
-      {},
-      () => bridge.send(method),
+      'Read the paired page or active editable text. get_basic_info reports rendered roots when available. Supply fileId and nodeIds for marked DOM node reads. get_selection issues a 45-second single-use editor reference.',
+      method === 'get_selection'
+        ? {}
+        : method === 'get_basic_info'
+          ? { fileId: id.optional(), pageId: id.optional() }
+          : { fileId: id.optional(), pageId: id.optional(), nodeIds: targeted.nodeIds.optional() },
+      (args) => {
+        if (args.nodeIds && !args.fileId) throw Error('Include fileId with nodeIds')
+        return bridge.send(method, args)
+      },
     )
   }
   register(

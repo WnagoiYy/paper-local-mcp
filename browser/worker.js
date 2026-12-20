@@ -64,6 +64,9 @@ async function connect(code) {
           s.busy ||
           ![
             'get_basic_info',
+            'get_children',
+            'get_tree_summary',
+            'find_nodes',
             'get_selection',
             'get_node_info',
             'get_computed_styles',
@@ -84,7 +87,10 @@ async function connect(code) {
           })
           if (!response?.result)
             throw Error('No result. Inspect the editable text selection in Paper before retrying.')
-          if (session === s) ws.send(JSON.stringify({ id: msg.id, result: response.result }))
+          const payload = JSON.stringify({ id: msg.id, result: response.result })
+          if (new TextEncoder().encode(payload).length > 250 * 1024)
+            throw Error('Result too large. Request fewer nodes or a shallower tree.')
+          if (session === s) ws.send(payload)
         } catch (error) {
           if (session === s)
             ws.send(JSON.stringify({ id: msg.id, error: String(error.message).slice(0, 320) }))

@@ -1,6 +1,16 @@
-# Paper Local 网页文字试验
+# Paper Local 网页节点与文字试验
 
-当前仅通过离线测试。真实 Paper 网页的可编辑区域、输入事件处理与保存行为仍需验证。扩展不会连接原生 Paper.exe 窗口。它仅向单个已选文字编辑区域发出输入操作，不读取私有文档对象。
+当前仅通过离线测试。真实 Paper 网页的节点标记、可编辑区域和保存行为仍需验证。扩展不会连接原生 Paper.exe 窗口。它只在配对页面按需查询 DOM，写入仅限已选文字编辑区域。
+
+## 按 ID 查询
+
+源码运行 `node cli.mjs --browser`，按下方步骤配对。连接管理仍用 browser_connect、browser_status、browser_disconnect。其余工具使用 get_children 等名称。默认草稿服务里的网页工具另有 browser_ 前缀。
+
+1. 调用 get_basic_info 查看 fileId、pageId、hierarchyAvailable 和 roots。没有标记或标记冲突时，层级查询不可用。
+2. 用 `get_children` 传 `{"fileId":"test","pageId":"p1","nodeIds":["card"]}`，示例 ID 需替换为上一步结果。parents 中的 children 只包含下一层带标记元素。get_tree_summary 另支持 depth，默认 3，最大 10。
+3. get_node_info 和 get_computed_styles 接受同样的 ID。find_nodes 用 fileId、name 和可选的 nodeId 在分支内按名称片段查询。返回的 ID 只能读取，不能用于文字写入。
+
+每次查询重新读取 data-paper-node-id 或 data-node-id，按 data-parent-id 或最近的带标记祖先建树。重复 ID、父级冲突、缺失父级或循环会阻止查询。未挂载元素和没有标记的中间层可能缺失，因此 complete 始终为 false。DOM 层级与 Paper 文档内部层级是否一致尚未验证。
 
 ## 连接
 

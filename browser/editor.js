@@ -16,8 +16,138 @@ export async function editorOperation({ path, method, args = {} }) {
   const page = checkPage()
   const root = document.getElementById('root')
   if (!root) throw Error('Paper editor unavailable')
-  if (method === 'get_basic_info')
-    return { ...page, title: document.title, scope: 'paired browser page' }
+  // Text writes must consume their one-shot revision even on a mismatched file.
+  if (method !== 'set_text_content' && args.fileId !== undefined && args.fileId !== page.fileId)
+    throw Error('Wrong file')
+  if (args.pageId !== undefined && args.pageId !== page.pageId) throw Error('Wrong page')
+  if (
+    ['get_basic_info', 'get_children', 'get_tree_summary', 'find_nodes'].includes(method) ||
+    args.nodeIds
+  ) {
+    // Rebuild on demand. Never use a DOM id, label, indentation or sibling order as a node id.
+    const selector = '[data-paper-node-id],[data-node-id]'
+    const elements = [...root.querySelectorAll(selector)].filter(
+      (el) => !el.closest('aside,nav,form,dialog,[role=dialog],[role=tree],[role=toolbar]'),
+    )
+    const base = {
+      ...page,
+      complete: false,
+      scope: 'Rendered DOM markers only. Unmounted layers and unmarked ancestors are unknown.',
+    }
+    const unavailable = () => {
+      if (method === 'get_basic_info')
+        return { ...base, title: document.title, hierarchyAvailable: false }
+      throw Error('No unambiguous rendered node hierarchy on this page')
+    }
+    if (!elements.length || elements.length > 8192) return unavailable()
+    const nodes = new Map(),
+      byElement = new Map(),
+      roots = []
+    for (const el of elements) {
+      const ids = ['data-paper-node-id', 'data-node-id']
+        .map((k) => el.getAttribute(k))
+        .filter((v) => v !== null)
+      const id = ids[0]
+      if (!/^[\w-]{1,128}$/.test(id) || ids.some((v) => v !== id) || nodes.has(id))
+        return unavailable()
+      const parent = byElement.get(el.parentElement?.closest(selector))
+      const declared = el.getAttribute('data-parent-id')
+      if (parent && declared !== null && declared !== parent.id) return unavailable()
+      const name = (
+        el.getAttribute('data-layer-name') ??
+        el.getAttribute('layer-name') ??
+        el.getAttribute('aria-label') ??
+        ''
+      ).slice(0, 200)
+      const row = { id, name, parentId: parent?.id ?? (declared || null), children: [], el }
+      nodes.set(id, row)
+      byElement.set(el, row)
+    }
+    for (const row of nodes.values()) {
+      if (!row.parentId) roots.push(row)
+      else {
+        const parent = nodes.get(row.parentId)
+        if (!parent) return unavailable()
+        parent.children.push(row)
+      }
+    }
+    // Every marker has at most one parent. Cycles are unreachable from any root.
+    const reachable = [...roots]
+    for (const row of reachable) reachable.push(...row.children)
+    if (reachable.length !== nodes.size) return unavailable()
+    const info = (r) => ({
+      id: r.id,
+      nodeId: r.id,
+      name: r.name,
+      parentId: r.parentId,
+      observedChildCount: r.children.length,
+      readOnly: true,
+    })
+    if (method === 'get_basic_info')
+      return {
+        ...base,
+        title: document.title,
+        hierarchyAvailable: true,
+        roots: roots.slice(0, 100).map(info),
+        truncated: roots.length > 100,
+        observedNodeCount: nodes.size,
+      }
+    function lookup(id) {
+      const row = nodes.get(id)
+      if (!row) throw Error('Node is not rendered on this page')
+      return row
+    }
+    if (method === 'find_nodes') {
+      const start = args.nodeId ? lookup(args.nodeId) : null
+      const scope = start ? [start] : [...roots]
+      for (const row of scope) scope.push(...row.children)
+      const matches = scope.filter((r) => r.name.toLowerCase().includes(args.name.toLowerCase()))
+      return { ...base, nodes: matches.slice(0, 100).map(info), truncated: matches.length > 100 }
+    }
+    const targets = args.nodeIds.map(lookup)
+    if (method === 'get_node_info') return { ...base, nodes: targets.map(info) }
+    if (method === 'get_computed_styles')
+      return {
+        ...base,
+        nodes: targets.map((r) => {
+          const styles = getComputedStyle(r.el)
+          return {
+            nodeId: r.id,
+            styles: Object.fromEntries(
+              [
+                'display',
+                'width',
+                'height',
+                'color',
+                'backgroundColor',
+                'fontSize',
+                'fontFamily',
+                'fontWeight',
+                'opacity',
+                'borderRadius',
+                'gap',
+                'padding',
+              ].map((k) => [k, styles[k].slice(0, 256)]),
+            ),
+          }
+        }),
+      }
+    const summary = method === 'get_tree_summary'
+    let budget = 200
+    function visit(row, depth) {
+      if (--budget < 0) throw Error('Request fewer roots or a shallower tree')
+      return {
+        ...info(row),
+        ...(depth
+          ? { children: row.children.map((r) => visit(r, depth - 1)) }
+          : { depthLimited: !!row.children.length }),
+      }
+    }
+    return {
+      ...base,
+      [summary ? 'summaries' : 'parents']: targets.map((r) => visit(r, summary ? args.depth : 1)),
+    }
+  }
   const active = document.activeElement
   const el = active?.closest(
     '[contenteditable="true"],[contenteditable=""],[contenteditable="plaintext-only"]',

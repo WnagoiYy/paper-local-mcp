@@ -7,6 +7,31 @@ import { editorOperation } from './browser/editor.js'
 import { openLocal, invoke } from './client.mjs'
 import { makeBridge } from './browser-bridge.mjs'
 import { readFile } from 'node:fs/promises'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { fileURLToPath } from 'node:url'
+test('standalone browser transport exposes design names without opening a connection', async (t) => {
+  const client = new Client({ name: 'browser-check', version: '1' })
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [fileURLToPath(new URL('./cli.mjs', import.meta.url)), '--browser'],
+    }),
+  )
+  t.after(() => client.close())
+  const names = (await client.listTools()).tools.map((t) => t.name)
+  for (const name of [
+    'get_children',
+    'get_tree_summary',
+    'get_node_info',
+    'get_computed_styles',
+    'find_nodes',
+    'browser_connect',
+  ])
+    assert.ok(names.includes(name))
+  assert.equal((await invoke(client, 'browser_status')).pairing, false)
+  await assert.rejects(invoke(client, 'get_children', { fileId: 'test', nodeIds: ['a'] }), /Pair/)
+})
 const extension = 'chrome-extension://' + 'a'.repeat(32)
 test('the installed entry point cannot enable old transports via environment variables', async () => {
   const client = await openLocal({
@@ -128,6 +153,65 @@ test(
         }
       })
       assert.equal((await call('get_basic_info')).title, 'Offline test')
+      const args = { fileId: 'test', pageId: 'p1', nodeIds: ['card'] }
+      await assert.rejects(call('get_children', args), /unambiguous/)
+      await page.evaluate(() =>
+        document
+          .getElementById('root')
+          .insertAdjacentHTML(
+            'beforeend',
+            '<section data-node-id="card"><div><div data-node-id="a" data-layer-name="标题"><i data-node-id="nested"></i></div></div><div data-paper-node-id="b" data-layer-name="标题"></div></section><aside><div data-node-id="card"></div></aside>',
+          ),
+      )
+      assert.equal((await call('get_basic_info')).observedNodeCount, 4)
+      const children = await call('get_children', args)
+      assert.deepEqual(
+        children.parents[0].children.map((r) => r.id),
+        ['a', 'b'],
+      )
+      assert.equal(children.complete, false)
+      assert.equal(
+        (await call('get_tree_summary', args)).summaries[0].children[0].children[0].id,
+        'nested',
+      )
+      assert.equal(
+        (await call('get_tree_summary', { ...args, depth: 1 })).summaries[0].children[0]
+          .depthLimited,
+        true,
+      )
+      assert.equal(
+        (await call('get_node_info', { ...args, nodeIds: ['nested'] })).nodes[0].parentId,
+        'a',
+      )
+      assert.equal((await call('get_computed_styles', args)).nodes[0].styles.display, 'block')
+      assert.equal(
+        (await call('find_nodes', { fileId: 'test', nodeId: 'card', name: '标题' })).nodes.length,
+        2,
+      )
+      await assert.rejects(call('get_children', { ...args, pageId: 'p2' }), /Wrong page/)
+      await assert.rejects(call('get_children', { ...args, fileId: 'other' }), /Wrong file/)
+      await page.evaluate(() => document.querySelector('i').setAttribute('data-parent-id', 'card'))
+      await assert.rejects(call('get_children', args), /unambiguous/)
+      await page.evaluate(
+        () => (document.querySelector('i').outerHTML = '<i data-node-id="b"></i>'),
+      )
+      await assert.rejects(call('get_children', args), /unambiguous/)
+      await page.evaluate(
+        () =>
+          (document.querySelector('section').outerHTML =
+            '<section><div data-node-id="child" data-parent-id="card" data-layer-name="标题"></div><div data-node-id="card"></div></section>'),
+      )
+      assert.equal((await call('get_children', args)).parents[0].children[0].id, 'child')
+      assert.equal(
+        (await call('find_nodes', { fileId: 'test', nodeId: 'card', name: '标题' })).nodes.length,
+        1,
+      )
+      await page.evaluate(() =>
+        document.querySelector('section').lastElementChild.setAttribute('data-parent-id', 'child'),
+      )
+      await assert.rejects(call('get_children', args), /unambiguous/)
+      await page.evaluate(() => document.querySelector('section').remove())
+      await assert.rejects(call('get_children', args), /unambiguous/)
       await select('#other')
       await assert.rejects(call('get_selection'), /visible canvas/)
       await select()
