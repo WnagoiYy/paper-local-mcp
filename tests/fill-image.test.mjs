@@ -4,6 +4,7 @@ import sharp from 'sharp'
 import {
   imagePanel,
   readAsset,
+  readWebAsset,
   originalImage,
   registerPreview,
   imageSelection,
@@ -27,6 +28,23 @@ const section = [
   '24 button (按钮) 240×120',
   '25 text (文本) Outline',
 ]
+test('web image reads require the same Paper file and recover the asset dimensions from bytes', async () => {
+  let calls = 0
+  const request = async (url, options) => {
+    calls++
+    assert.equal(url, originalUrl)
+    assert.equal(options.credentials, 'omit')
+    assert.equal(options.redirect, 'error')
+    return response()
+  }
+  await assert.rejects(readWebAsset(originalUrl, 'another', request), /different file/)
+  await assert.rejects(readWebAsset(originalUrl + '?signed=yes', 'example', request))
+  assert.equal(calls, 0)
+  const result = await readWebAsset(originalUrl, 'example', request)
+  assert.deepEqual([result.width, result.height], [240, 120])
+  assert.deepEqual(result.bytes, png)
+  assert.equal(calls, 1)
+})
 test('the inspector exposes dimensions and identifies only a single image in Fill', () => {
   assert.deepEqual(imagePanel(section), { ...source, index: 23 })
   assert.equal(imagePanel(section.slice(1)), undefined)

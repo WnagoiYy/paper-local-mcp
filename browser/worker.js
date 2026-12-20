@@ -77,6 +77,8 @@ async function connect(code) {
           ![
             'get_basic_info',
             'get_tokens',
+            'get_fill_image',
+            'get_font_family_info',
             'get_children',
             'get_tree_summary',
             'find_nodes',

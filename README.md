@@ -1,6 +1,6 @@
 # paper-local-mcp
 
-通过标准 MCP stdio 连接 Codex。无需官方 Paper MCP、剪贴板或 .NET。3.2.0 的 npm 包不包含 Windows 桌面辅助程序。
+通过标准 MCP stdio 连接 Codex。无需官方 Paper MCP、剪贴板或 .NET。3.2.0 起的 npm 包不包含 Windows 桌面辅助程序。
 
 ## 快速安装
 
@@ -49,11 +49,11 @@ args = ["--browser"]
 - 需要完整静态 JSX 树的批量生成、样式检查和导出时，用独立草稿服务。草稿文件存入 SQLite，不会自动写入 Paper。
 - [浏览器扩展](docs/BROWSER.md) 是实验功能。离线 Edge 页面已通过空白输入、多行中文替换与撤销测试，尚未在真实 Paper 网页验证。默认关闭。
 
-当前 server.mjs 不启动 Paper CLI，不调用官方 MCP，不读取或写入剪贴板。历史入口已分离，旧环境变量 PAPER_LOCAL_LEGACY 对本入口无效。既有独立的官方 paper 配置未改动。当前源码的 paper_local 会话应能返回 independent=true、liveTools=0、browserTools=14。
+当前 server.mjs 不启动 Paper CLI，不调用官方 MCP，不读取或写入剪贴板。历史入口已分离，旧环境变量 PAPER_LOCAL_LEGACY 对本入口无效。既有独立的官方 paper 配置未改动。当前源码的 paper_local 会话应能返回 independent=true、liveTools=0、browserTools=16。
 
 源码新增 [公开页面只读模式](docs/BROWSER.md) 和配对扩展模式。公开页面模式已用真实 Paper 样例验证，支持按节点 ID 查询子层、树摘要、文字和计算样式，截图并导出图片、多页 PDF、JSX 或 React 组件。结果限于已渲染的节点。v3.1.1 安装包不包含这两个独立入口。
 
-读取图片填充时，get_fill_image 会按需请求 Paper 属性面板显示的公开图片链接。这项功能需要网络。它不传登录凭据，也不跟随跳转。stdio 的 connection_status 通过 assetRequests 单独统计本次服务进程的素材请求，不包含桌面会话和 Paper 客户端自己的流量。
+读取图片填充时，get_fill_image 会按需请求 已核对的 Paper 公开素材链接。这项功能需要网络。它不传登录凭据，也不跟随跳转。stdio 的 connection_status 通过 assetRequests 单独统计本次服务进程的素材请求，不包含桌面会话和 Paper 客户端自己的流量。
 
 ## 在 Codex 中使用
 
@@ -67,7 +67,7 @@ Codex 先调用 get_guide 和 desktop_guide。按照 [桌面连接说明](docs/D
 
 | 路径 | 工具范围 | 关键限制 |
 |---|---|---|
-| 本机 stdio | 29 个本地工具、1 个图片预览工具、2 个快照工具、14 个可选浏览器工具和 connection_status | 本地草稿 ID 只用于草稿 |
+| 本机 stdio | 29 个本地工具、1 个图片预览工具、2 个快照工具、16 个可选浏览器工具和 connection_status | 本地草稿 ID 只用于草稿 |
 | 电脑操作宿主 | 107 个读取、编辑及分步操作工具，支持按层级批量展开多个分支，跨会话重新定位已核对的可见图层 | 需要可操作窗口。图层引用依赖可见图层列表，受布局和界面语言影响 |
 | [读取已有画板](docs/DESKTOP.md#按需读取已有画板) | inspect_subtree 核对可见行、直接父级、正文和样式，生成树摘要与 JSX。7 个查询和导出入口可复用同一份快照 | 首次读取会切换选区，逐步确认。快照只保留本次会话最近 4 份，不包含未展开的内容 |
 | [关联项目组件](docs/DESKTOP.md#关联项目组件) | set_component_link 核对本地实现与调用示例。export_jsx 可[直接引用组件](examples/PageCount.linked.jsx) | 仅无参静态组件。关联保存在本地，Paper 与协作者看不到 |

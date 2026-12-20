@@ -32,6 +32,8 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
     [
       'get_basic_info',
       'get_tokens',
+      'get_fill_image',
+      'get_font_family_info',
       'get_children',
       'get_tree_summary',
       'find_nodes',
@@ -144,6 +146,78 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
       const row = nodes.get(id)
       if (!row) throw Error('Node is not rendered on this page')
       return row
+    }
+    function directAsset(el, css) {
+      const background = css.backgroundImage
+      const src = el instanceof HTMLImageElement ? el.currentSrc : ''
+      const url = background === 'none' ? src : !src && background.match(/^url\("([^"]+)"\)$/)?.[1]
+      if (
+        !url ||
+        !/^https:\/\/app\.paper\.design\/file-assets\/[\w-]+\/[\w-]+\.(png|webp|jpe?g)$/i.test(
+          url,
+        ) ||
+        new URL(url).pathname.split('/')[2] !== page.fileId
+      )
+        return
+      return url
+    }
+    if (method === 'get_fill_image') {
+      const { el, id } = lookup(args.nodeId)
+      const css = getComputedStyle(el)
+      const url = directAsset(el, css)
+      if (!url) throw Error('Select a node with one direct public Paper image from the same file')
+      return {
+        ...page,
+        nodeId: id,
+        originalUrl: url,
+        layerWidth: css.width,
+        layerHeight: css.height,
+      }
+    }
+    if (method === 'get_font_family_info') {
+      const normalize = (s) =>
+        s
+          .trim()
+          .replace(/^(['"])(.*)\1$/, '$2')
+          .normalize('NFC')
+          .toLowerCase()
+      const requested = new Map(args.familyNames.map((n) => [normalize(n), n]))
+      const families = new Map(
+        [...requested].map(([key, name]) => [
+          key,
+          { name, primaryCount: 0, fallbackCount: 0, exampleNodeIds: [], faces: [] },
+        ]),
+      )
+      for (const row of nodes.values()) {
+        if (textOf(row) === undefined) continue
+        const stack =
+          getComputedStyle(row.el).fontFamily.match(/"[^"]*"|'[^']*'|[^,\s][^,]*/g) ?? []
+        for (const [i, family] of stack.entries()) {
+          const entry = families.get(normalize(family))
+          if (!entry) continue
+          if (i === 0) entry.primaryCount++
+          else entry.fallbackCount++
+          if (entry.exampleNodeIds.length < 10) entry.exampleNodeIds.push(row.id)
+        }
+      }
+      for (const face of document.fonts) {
+        const entry = families.get(normalize(face.family))
+        if (!entry || entry.faces.length >= 32) continue
+        const descriptor = {
+          style: face.style,
+          weight: face.weight,
+          stretch: face.stretch,
+          status: face.status,
+        }
+        if (!entry.faces.some((x) => JSON.stringify(x) === JSON.stringify(descriptor)))
+          entry.faces.push(descriptor)
+      }
+      return {
+        ...base,
+        families: [...families.values()],
+        scope:
+          'Rendered text CSS stacks and registered browser font faces. Individual glyph selection and unmounted layers are unknown.',
+      }
     }
     function glob(query, value) {
       if (query === undefined) return true
@@ -313,13 +387,17 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
           take(
             'fontFamily fontSize fontWeight fontStyle lineHeight letterSpacing textAlign whiteSpace color textDecoration',
           )
+        const imageUrl =
+          args.linkPublicImages && css.backgroundImage !== 'none' ? directAsset(el, css) : undefined
+        if (imageUrl)
+          take('backgroundPosition backgroundSize backgroundRepeat backgroundOrigin backgroundClip')
         const asset =
-          css.backgroundImage !== 'none' ||
-          el.matches('img,svg,video,canvas,[data-has-image]') ||
+          (!imageUrl && (css.backgroundImage !== 'none' || el.matches('[data-has-image]'))) ||
+          el.matches('img,svg,video,canvas') ||
           [...el.querySelectorAll('img,svg,video,canvas')].some(
             (media) => media.closest(selector) === el,
           )
-        rows.push({ id: r.id, name: r.name, parentId, text, style, asset })
+        rows.push({ id: r.id, name: r.name, parentId, text, style, asset, imageUrl })
         for (const child of r.children) collect(child, r.id, depth + 1)
       }
       collect(lookup(args.nodeId), null, 0)

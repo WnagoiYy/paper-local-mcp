@@ -136,6 +136,14 @@ test(
     }
     await pair()
     await page.evaluate(() => {
+      const el = document.querySelector('[data-node-id=card]')
+      el.style.backgroundImage = 'url("https://app.paper.design/file-assets/other/asset.png")'
+    })
+    await assert.rejects(
+      call('get_fill_image', { fileId, nodeId: 'card' }),
+      /direct public Paper image|No result/,
+    )
+    await page.evaluate(() => {
       const card = document.querySelector('[data-node-id=card]')
       card.style.cssText =
         '--x-color-ink:#112233;--x-radius-sm:4px;--unrelated:other;background-color:var(--x-color-ink);border-radius:var(--x-radius-sm)'

@@ -27,7 +27,7 @@ export function makeServer(compat) {
   )
   const instructions =
     'Start with get_guide({topic:"paper-mcp-instructions"}). Independent mode. Use write_jsx and review_design for drafts. Use desktop_guide for the actual Paper UI. Draft writes never update the desktop automatically. For the optional paired web editor use browser_status before browser_get_selection.'
-  const server = new McpServer({ name: 'paper-local', version: '3.2.0' }, { instructions })
+  const server = new McpServer({ name: 'paper-local', version: '3.2.1' }, { instructions })
   server.registerTool(
     'get_guide',
     {

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { observedJSX } from '../export/observed-markup.mjs'
 import { exportNodeModule } from '../export/node-module.mjs'
+import { webAssetUrl } from '../export/fill-image.mjs'
 
 const nodeId = z.string().regex(/^[\w.@%\[\]-]{1,256}$/)
 const keys = new Set(
@@ -8,6 +9,14 @@ const keys = new Set(
     ' ',
   ),
 )
+for (const name of [
+  'backgroundPosition',
+  'backgroundSize',
+  'backgroundRepeat',
+  'backgroundOrigin',
+  'backgroundClip',
+])
+  keys.add(name)
 const row = z
   .object({
     id: nodeId,
@@ -15,13 +24,14 @@ const row = z
     name: z.string().max(200),
     text: z.string().max(16384).optional(),
     asset: z.boolean(),
+    imageUrl: z.string().max(400).optional(),
     style: z.record(z.string().max(512)),
   })
   .strict()
 
 // The extension sends data only. Rebuild the tree locally without accepting markup,
 // arbitrary component references, CSS URLs or code from the paired page.
-export function renderedJSX(packet, args, react) {
+export function renderedJSX(packet, args, react, linkPublicImages = false) {
   const { fileId, pageId, rows } = z
     .object({ fileId: z.string(), pageId: z.string(), rows: z.array(row).min(1).max(200) })
     .parse(packet)
@@ -32,6 +42,7 @@ export function renderedJSX(packet, args, react) {
   )
     throw Error('Wrong export target')
   const tree = new Map(),
+    linkedImageNodes = [],
     assets = []
   for (const item of rows) {
     const parent = tree.get(item.parentId)
@@ -45,6 +56,12 @@ export function renderedJSX(packet, args, react) {
       if (!keys.has(k) || /[;{}<>\\]|(?:url|image-set|expression)\s*\(/i.test(v))
         throw Error('Unsupported style in rendered subtree')
       style[k] = v
+    }
+    if (item.imageUrl) {
+      if (!linkPublicImages) throw Error('Image links are only available in public page mode')
+      const url = webAssetUrl(item.imageUrl, fileId)
+      style.backgroundImage = 'url("' + url + '")'
+      linkedImageNodes.push(item.id)
     }
     if (!parent && !args.includeRootPositioning) {
       delete style.left
@@ -74,6 +91,7 @@ export function renderedJSX(packet, args, react) {
     nodeId: args.nodeId,
     complete: false,
     omittedAssetNodes: assets,
+    linkedImageNodes,
     coverage:
       'Rendered marked nodes and computed CSS only. Unmarked wrappers, media, vector paths, components, font files and unmounted descendants may be missing.',
   }

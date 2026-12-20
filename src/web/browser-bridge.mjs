@@ -5,6 +5,8 @@ import { z } from 'zod'
 import { parseBody } from '../design/text-update.mjs'
 import { renderedJSX } from './rendered-jsx.mjs'
 import { registerPublicRaster } from './public-raster.mjs'
+import { familyNames, localFontInfo } from '../design/local-fonts.mjs'
+import { readWebAsset, originalImage, jpegPreview } from '../export/fill-image.mjs'
 import { searchShape } from '../design/node-search.mjs'
 
 export function makeBridge() {
@@ -185,6 +187,49 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   const id = z.string().regex(/^[\w-]{1,128}$/)
   const nodeId = z.string().regex(/^[\w.@%\[\]-]{1,256}$/)
   const scope = { fileId: id, pageId: id.optional() }
+  let assetRequests = 0
+  bridge.assetRequests = () => assetRequests
+  server.registerTool(
+    standalone ? 'get_fill_image' : 'browser_get_fill_image',
+    {
+      description:
+        'Read a single direct Paper image fill belonging to this file. Downloads the public asset without credentials and checks the layer again. Large images include a JPEG preview.',
+      inputSchema: { ...scope, nodeId },
+    },
+    async (args) => {
+      const observe = async () => {
+        const result = await bridge.send('get_fill_image', args)
+        if (
+          result.nodeId !== args.nodeId ||
+          result.fileId !== args.fileId ||
+          (args.pageId && result.pageId !== args.pageId)
+        )
+          throw Error('Wrong image target')
+        return result
+      }
+      const view = await observe()
+      const asset = await readWebAsset(view.originalUrl, args.fileId, (...a) => {
+        assetRequests++
+        return fetch(...a)
+      })
+      const again = await observe()
+      if (again.pageId !== view.pageId || again.originalUrl !== view.originalUrl)
+        throw Error('Image changed during read')
+      const { image, ...metadata } = originalImage(asset)
+      if (!image) return jpegPreview({ ...asset, ...view })
+      return { content: [{ type: 'text', text: JSON.stringify({ ...view, ...metadata }) }, image] }
+    },
+  )
+  register(
+    'get_font_family_info',
+    'Compare local OpenType metadata with CSS font stacks on rendered text nodes and registered web font faces. Presence in a stack does not prove glyph usage.',
+    { ...scope, familyNames },
+    async (args) => {
+      const usage = await bridge.send('get_font_family_info', args)
+      const { scope: localScope, ...records } = await localFontInfo(args.familyNames)
+      return { ...usage, ...records, localScope, complete: false }
+    },
+  )
   if (reader) registerPublicRaster(server, reader, scope)
   register(
     'get_tokens',
@@ -241,7 +286,7 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
     const react = method === 'export_jsx'
     register(
       method,
-      'Read a rendered subtree as static JSX or a default React component. Up to 200 marked nodes. Assets and instance definitions are omitted.',
+      'Read a rendered subtree as static JSX or a default React component. Up to 200 marked nodes. Public mode links same-file image backgrounds. Other media and instance definitions are omitted.',
       {
         ...scope,
         nodeId,
@@ -254,7 +299,12 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
       async (args) => {
         if (args.expandInstances)
           throw Error('Cannot resolve component definitions from rendered nodes')
-        return renderedJSX(await bridge.send('rendered_subtree', args), args, react)
+        return renderedJSX(
+          await bridge.send('rendered_subtree', { ...args, linkPublicImages: !!reader }),
+          args,
+          react,
+          !!reader,
+        )
       },
     )
   }

@@ -98,6 +98,16 @@ test(
       assert.ok(tree.summaries[0].children.some((n) => n.id === first.id))
       assert.match(detail.nodes[0].textContent, /library/i)
       assert.match(css.nodes[0].styles.fontSize, /px$/)
+      const fonts = await call('get_font_family_info', {
+        familyNames: ['Geist', 'UnlistedExampleTypeface'],
+      })
+      assert.ok(fonts.families[0].primaryCount > 0)
+      assert.equal(fonts.families[1].primaryCount, 0)
+      assert.equal(fonts.fontsPerFamily.UnlistedExampleTypeface.available, false)
+      await assert.rejects(
+        call('get_fill_image', { nodeId: first.id }),
+        /one direct public Paper image/,
+      )
       const colors = await call('get_tokens', {
         format: 'css',
         namePattern: '--color-*',
@@ -165,6 +175,61 @@ test(
       assert.equal(pdf.getPage(0).getWidth(), shot.width * 0.375)
     } finally {
       await c.close()
+    }
+  },
+)
+
+test(
+  'public Paper image fill is fetched by node ID and its file dimensions match the decoded image',
+  { skip: process.env.PAPER_PUBLIC_TEST !== '1', timeout: 65000 },
+  async () => {
+    const source = '01M2ED4QY2KM58B9V0TPM6G6DP'
+    const client = new Client({ name: 'fill-check', version: '1' })
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [
+          fileURLToPath(new URL('../cli.mjs', import.meta.url)),
+          '--public-page',
+          'https://app.paper.design/file/' + source + '/1-0',
+        ],
+      }),
+    )
+    try {
+      const result = await client.callTool({
+        name: 'get_fill_image',
+        arguments: { fileId: source, nodeId: 'AT-0' },
+      })
+      assert.ok(!result.isError, result.content[0].text)
+      const meta = JSON.parse(result.content[0].text)
+      assert.equal(meta.nodeId, 'AT-0')
+      assert.ok(meta.originalUrl.startsWith('https://app.paper.design/file-assets/' + source + '/'))
+      assert.equal(result.content[1].mimeType, 'image/png')
+      const bytes = Buffer.from(result.content[1].data, 'base64')
+      const image = PNG.sync.read(bytes)
+      assert.deepEqual(
+        [meta.width, meta.height, meta.originalBytes],
+        [image.width, image.height, bytes.length],
+      )
+      assert.notEqual(meta.layerWidth, image.width + 'px')
+      for (const method of ['get_jsx', 'export_jsx']) {
+        const output = await invoke(client, method, { fileId: source, nodeId: 'AT-0' })
+        assert.ok(output.linkedImageNodes.includes('AT-0'))
+        assert.ok(!output.omittedAssetNodes.includes('AT-0'))
+        assert.ok(output.jsx.includes(meta.originalUrl))
+        assert.ok(output.jsx.includes('backgroundSize'))
+        if (output.code)
+          transformSync(output.code, { configFile: false, babelrc: false, plugins: [jsxTransform] })
+      }
+      console.log(
+        'Public fill dimensions',
+        meta.width,
+        meta.height,
+        meta.layerWidth,
+        meta.layerHeight,
+      )
+    } finally {
+      await client.close()
     }
   },
 )

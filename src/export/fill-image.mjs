@@ -40,6 +40,18 @@ export function imagePanel(lines) {
 export async function readAsset(input, request = fetch) {
   const { originalUrl, width, height } = z.object(assetSchema).parse(input)
   if (width * height > 48e6) throw Error('Image exceeds the pixel limit')
+  return fetchImage(originalUrl, request, { width, height })
+}
+export async function readWebAsset(url, fileId, request = fetch) {
+  return fetchImage(webAssetUrl(url, fileId), request)
+}
+export function webAssetUrl(url, fileId) {
+  const originalUrl = assetSchema.originalUrl.parse(url)
+  if (new URL(originalUrl).pathname.split('/')[2] !== fileId)
+    throw Error('Image belongs to a different file')
+  return originalUrl
+}
+async function fetchImage(originalUrl, request, expected) {
   const response = await request(originalUrl, {
     method: 'GET',
     redirect: 'error',
@@ -72,12 +84,14 @@ export async function readAsset(input, request = fetch) {
   if (
     !Object.hasOwn(formats, info.type) ||
     formats[info.type] !== mimeType ||
-    info.width !== width ||
-    info.height !== height
+    (expected && (info.width !== expected.width || info.height !== expected.height))
   )
     throw Error(
       'Image format or dimensions differ from the inspector. Select a solid layer, then reselect the image.',
     )
+  const width = dim.parse(info.width),
+    height = dim.parse(info.height)
+  if (width * height > 48e6) throw Error('Image exceeds the pixel limit')
   return { bytes, mimeType, originalUrl, width, height }
 }
 const content = (bytes, mimeType) => ({ type: 'image', mimeType, data: bytes.toString('base64') })
@@ -218,43 +232,45 @@ export function registerPreview(server, request = fetch) {
       inputSchema: { ...assetSchema, maxEdge: z.number().int().min(64).max(4096).default(2048) },
     },
     async (a) => {
-      const { default: sharp } = await import('sharp')
       const asset = await readAsset(a, (...args) => {
         requests++
         return request(...args)
       })
-      const { bytes, ...meta } = asset
-      let size = a.maxEdge
-      for (let attempt = 0; attempt < 4; attempt++) {
-        const { data, info } = await sharp(bytes, { limitInputPixels: 48e6, failOn: 'error' })
-          .rotate()
-          .resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
-          .flatten({ background: '#fff' })
-          .jpeg({ quality: 88 })
-          .toBuffer({ resolveWithObject: true })
-        if (data.length <= maxOutput)
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  ...meta,
-                  originalBytes: bytes.length,
-                  preview: {
-                    width: info.width,
-                    height: info.height,
-                    mimeType: 'image/jpeg',
-                    bytes: data.length,
-                  },
-                }),
-              },
-              content(data, 'image/jpeg'),
-            ],
-          }
-        size = Math.floor(size * 0.7)
-      }
-      throw Error('Preview exceeds the response budget')
+      return jpegPreview(asset, a.maxEdge)
     },
   )
   return () => requests
+}
+export async function jpegPreview(asset, size = 2048) {
+  const { default: sharp } = await import('sharp')
+  const { bytes, ...meta } = asset
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const { data, info } = await sharp(bytes, { limitInputPixels: 48e6, failOn: 'error' })
+      .rotate()
+      .resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true })
+      .flatten({ background: '#fff' })
+      .jpeg({ quality: 88 })
+      .toBuffer({ resolveWithObject: true })
+    if (data.length <= maxOutput)
+      return {
+        content: [
+          {
+            type: 'text',
+            text: JSON.stringify({
+              ...meta,
+              originalBytes: bytes.length,
+              preview: {
+                width: info.width,
+                height: info.height,
+                mimeType: 'image/jpeg',
+                bytes: data.length,
+              },
+            }),
+          },
+          content(data, 'image/jpeg'),
+        ],
+      }
+    size = Math.floor(size * 0.7)
+  }
+  throw Error('Preview exceeds the response budget')
 }
