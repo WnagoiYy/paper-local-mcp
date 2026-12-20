@@ -55,7 +55,11 @@ Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，�
 
 当前 server.mjs 不启动 Paper CLI，不调用官方 MCP，不读取或写入剪贴板。历史入口已分离，旧环境变量 PAPER_LOCAL_LEGACY 对本入口无效。既有独立的官方 paper 配置未改动。当前源码的 paper_local 会话应能返回 independent=true、liveTools=0、browserTools=11。
 
-源码新增实验入口 `node cli.mjs --browser`，通过[配对扩展](BROWSER.md)直接调用 get_children 等工具查询网页中带节点标记的元素。仅通过离线样例测试，尚未确认真实 Paper 网页提供这些标记。v3.1.1 安装包不包含此入口。
+源码新增 [公开页面只读模式](BROWSER.md) 和配对扩展模式。公开页面模式已用真实 Paper 样例验证，支持按节点 ID 查询子层、树摘要、文字和计算样式。结果限于已渲染的节点。v3.1.1 安装包不包含这两个独立入口。
+
+~~~sh
+node cli.mjs --public-page https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1
+~~~
 
 读取图片填充时，get_fill_image 会按需请求 Paper 属性面板显示的公开图片链接。这项功能需要网络。它不传登录凭据，也不跟随跳转。stdio 的 connection_status 通过 assetRequests 单独统计本次服务进程的素材请求，不包含桌面会话和 Paper 客户端自己的流量。
 

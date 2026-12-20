@@ -48,7 +48,7 @@ export async function editorOperation({ path, method, args = {} }) {
         .map((k) => el.getAttribute(k))
         .filter((v) => v !== null)
       const id = ids[0]
-      if (!/^[\w-]{1,128}$/.test(id) || ids.some((v) => v !== id) || nodes.has(id))
+      if (!/^[\w.@%\[\]-]{1,256}$/.test(id) || ids.some((v) => v !== id) || nodes.has(id))
         return unavailable()
       const parent = byElement.get(el.parentElement?.closest(selector))
       const declared = el.getAttribute('data-parent-id')
@@ -75,12 +75,23 @@ export async function editorOperation({ path, method, args = {} }) {
     const reachable = [...roots]
     for (const row of reachable) reachable.push(...row.children)
     if (reachable.length !== nodes.size) return unavailable()
+    function textOf(r) {
+      if (
+        r.children.length ||
+        (!r.el.matches('[data-text-color-fill],[data-paper-text-block]') &&
+          !r.el.querySelector('[data-paper-text-block]'))
+      )
+        return
+      if (r.el.querySelector('input,textarea,select,[contenteditable=true]')) return
+      return (r.el.innerText ?? r.el.textContent ?? '').replaceAll('\u00a0', ' ')
+    }
     const info = (r) => ({
       id: r.id,
       nodeId: r.id,
       name: r.name,
       parentId: r.parentId,
       observedChildCount: r.children.length,
+      ...(textOf(r) !== undefined && { componentType: 'Text' }),
       readOnly: true,
     })
     if (method === 'get_basic_info')
@@ -101,11 +112,48 @@ export async function editorOperation({ path, method, args = {} }) {
       const start = args.nodeId ? lookup(args.nodeId) : null
       const scope = start ? [start] : [...roots]
       for (const row of scope) scope.push(...row.children)
-      const matches = scope.filter((r) => r.name.toLowerCase().includes(args.name.toLowerCase()))
-      return { ...base, nodes: matches.slice(0, 100).map(info), truncated: matches.length > 100 }
+      const pattern = args.textValue?.toLowerCase().split('*')
+      function matchesText(value) {
+        if (!pattern) return true
+        if (value === undefined) return false
+        const text = value.toLowerCase()
+        if (pattern.length === 1) return text === pattern[0]
+        if (!text.startsWith(pattern[0]) || !text.endsWith(pattern.at(-1))) return false
+        let pos = pattern[0].length
+        for (const part of pattern.slice(1, -1)) {
+          const i = text.indexOf(part, pos)
+          if (i < 0) return false
+          pos = i + part.length
+        }
+        return pos <= text.length - pattern.at(-1).length
+      }
+      const matches = scope.filter(
+        (r) =>
+          (!args.name || r.name.toLowerCase().includes(args.name.toLowerCase())) &&
+          matchesText(pattern ? textOf(r) : undefined),
+      )
+      return {
+        ...base,
+        nodes: matches
+          .slice(0, 100)
+          .map((r) => ({ ...info(r), textContent: textOf(r)?.slice(0, 200) })),
+        total: matches.length,
+        truncated: matches.length > 100,
+      }
     }
     const targets = args.nodeIds.map(lookup)
-    if (method === 'get_node_info') return { ...base, nodes: targets.map(info) }
+    if (method === 'get_node_info')
+      return {
+        ...base,
+        nodes: targets.map((r) => {
+          const text = textOf(r)
+          return {
+            ...info(r),
+            textContent: text?.slice(0, 16384),
+            textTruncated: (text?.length ?? 0) > 16384,
+          }
+        }),
+      }
     if (method === 'get_computed_styles')
       return {
         ...base,

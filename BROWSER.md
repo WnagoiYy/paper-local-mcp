@@ -1,14 +1,38 @@
 # Paper Local 网页节点与文字试验
 
-当前仅通过离线测试。真实 Paper 网页的节点标记、可编辑区域和保存行为仍需验证。扩展不会连接原生 Paper.exe 窗口。它只在配对页面按需查询 DOM，写入仅限已选文字编辑区域。
+公开页面的节点查询已在真实 Paper 网页验证。配对扩展的编辑、保存仍只经过离线样例测试。两个入口都不连接 Paper.exe。
+
+## 直接读公开页面
+
+将页面链接固定在 MCP 配置中。Windows 使用已安装的 Edge，其他系统使用 Chrome。首次查询会启动临时无头浏览器，访问公开页面并渲染，不使用现有登录状态，不需要配对。服务关闭时浏览器退出。
+
+~~~json
+{
+  "mcpServers": {
+    "paper_public": {
+      "command": "node",
+      "args": ["C:/projects/paper-local-mcp/cli.mjs", "--public-page", "https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1"]
+    }
+  }
+}
+~~~
+
+这个入口仅注册下方六个读取工具。只接受包含文件和页面 ID 的链接，不带选区、查询参数或片段。不会申请权限或打开登录页供用户操作。首次加载依赖网络，当前画布以外的图层可能未渲染。
+
+在 [shadcn/ui 公开样例](https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1) 上，使用 stdio 客户端查询到 250 个标记节点。用 find_nodes 传 textValue 为 `*library*`，找到 `d143.b.text-0`，再向 get_children 传入父级 `d143.b`，返回了同一节点。页面内容和 ID 可能变化。源码下在 PowerShell 中运行以下命令可联网复测。
+
+~~~powershell
+$env:PAPER_PUBLIC_TEST = '1'
+node --test public-page.test.mjs
+~~~
 
 ## 按 ID 查询
 
-源码运行 `node cli.mjs --browser`，按下方步骤配对。连接管理仍用 browser_connect、browser_status、browser_disconnect。其余工具使用 get_children 等名称。默认草稿服务里的网页工具另有 browser_ 前缀。
+公开页面入口可直接查询。若使用扩展，运行 `node cli.mjs --browser`，按下方步骤配对。连接管理仍用 browser_connect、browser_status、browser_disconnect。其余工具使用 get_children 等名称。默认草稿服务里的网页工具另有 browser_ 前缀。
 
 1. 调用 get_basic_info 查看 fileId、pageId、hierarchyAvailable 和 roots。没有标记或标记冲突时，层级查询不可用。
 2. 用 `get_children` 传 `{"fileId":"test","pageId":"p1","nodeIds":["card"]}`，示例 ID 需替换为上一步结果。parents 中的 children 只包含下一层带标记元素。get_tree_summary 另支持 depth，默认 3，最大 10。
-3. get_node_info 和 get_computed_styles 接受同样的 ID。find_nodes 用 fileId、name 和可选的 nodeId 在分支内按名称片段查询。返回的 ID 只能读取，不能用于文字写入。
+3. get_node_info 和 get_computed_styles 接受同样的 ID。find_nodes 用 fileId、可选的 nodeId 限定分支。name 匹配图层名片段，textValue 匹配文字内容，支持星号通配符。图层名可能为空。返回的 ID 只能读取，不能用于文字写入。
 
 每次查询重新读取 data-paper-node-id 或 data-node-id，按 data-parent-id 或最近的带标记祖先建树。重复 ID、父级冲突、缺失父级或循环会阻止查询。未挂载元素和没有标记的中间层可能缺失，因此 complete 始终为 false。DOM 层级与 Paper 文档内部层级是否一致尚未验证。
 

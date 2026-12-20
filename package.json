@@ -63,6 +63,7 @@
     "batch-text.mjs",
     "branch.mjs",
     "browser-bridge.mjs",
+    "public-page.mjs",
     "child-insert.mjs",
     "cli.mjs",
     "comment-query.mjs",

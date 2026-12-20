@@ -119,8 +119,8 @@ export function makeBridge() {
   return { open, close, status, send }
 }
 
-export function registerBrowser(server, { standalone = false } = {}) {
-  const bridge = makeBridge()
+export function registerBrowser(server, { standalone = false, reader } = {}) {
+  const bridge = reader ?? makeBridge()
   const register = (name, description, inputSchema, run) =>
     server.registerTool(
       standalone && !['connect', 'disconnect', 'status'].includes(name) ? name : 'browser_' + name,
@@ -129,26 +129,34 @@ export function registerBrowser(server, { standalone = false } = {}) {
         content: [{ type: 'text', text: JSON.stringify(await run(args)) }],
       }),
     )
-  register(
-    'connect',
-    'Start an optional, short-lived loopback pairing for the Paper Local web extension. Give the user the one-time code privately.',
-    {},
-    () => bridge.open(),
-  )
-  register('status', 'Show browser pairing state. No page access.', {}, () => bridge.status())
-  register('disconnect', 'Stop the local extension session and close its port.', {}, () => {
-    bridge.close()
-    return bridge.status()
-  })
+  if (!reader) {
+    register(
+      'connect',
+      'Start an optional, short-lived loopback pairing for the Paper Local web extension. Give the user the one-time code privately.',
+      {},
+      () => bridge.open(),
+    )
+    register('status', 'Show browser pairing state. No page access.', {}, () => bridge.status())
+    register('disconnect', 'Stop the local extension session and close its port.', {}, () => {
+      bridge.close()
+      return bridge.status()
+    })
+  }
   const id = z.string().regex(/^[\w-]{1,128}$/)
+  const nodeId = z.string().regex(/^[\w.@%\[\]-]{1,256}$/)
   const scope = { fileId: id, pageId: id.optional() }
-  const targeted = { ...scope, nodeIds: z.array(id).min(1).max(20) }
+  const targeted = { ...scope, nodeIds: z.array(nodeId).min(1).max(20) }
   for (const method of ['get_children', 'get_tree_summary', 'find_nodes']) {
     register(
       method,
-      'Query rendered DOM node markers on the paired page. Only marked descendants are observable. Results are partial. find_nodes matches a name substring.',
+      'Query rendered DOM node markers on the current page. Only marked descendants are observable. Results are partial. find_nodes matches a name substring or textValue with * wildcards.',
       method === 'find_nodes'
-        ? { ...scope, nodeId: id.optional(), name: z.string().max(200) }
+        ? {
+            ...scope,
+            nodeId: nodeId.optional(),
+            name: z.string().max(200).optional(),
+            textValue: z.string().max(300).optional(),
+          }
         : method === 'get_tree_summary'
           ? { ...targeted, depth: z.number().int().min(0).max(10).default(3) }
           : targeted,
@@ -157,24 +165,33 @@ export function registerBrowser(server, { standalone = false } = {}) {
   }
   for (const method of [
     'get_basic_info',
-    'get_selection',
+    ...(reader ? [] : ['get_selection']),
     'get_computed_styles',
     'get_node_info',
   ]) {
     register(
       method,
-      'Read the paired page or active editable text. get_basic_info reports rendered roots when available. Supply fileId and nodeIds for marked DOM node reads. get_selection issues a 45-second single-use editor reference.',
+      reader
+        ? 'Read the configured public page. get_basic_info reports rendered roots. Use their IDs to inspect nodes.'
+        : 'Read the paired page or active editable text. get_basic_info reports rendered roots when available. Supply fileId and nodeIds for marked DOM node reads. get_selection issues a 45-second single-use editor reference.',
       method === 'get_selection'
         ? {}
         : method === 'get_basic_info'
           ? { fileId: id.optional(), pageId: id.optional() }
-          : { fileId: id.optional(), pageId: id.optional(), nodeIds: targeted.nodeIds.optional() },
+          : reader
+            ? targeted
+            : {
+                fileId: id.optional(),
+                pageId: id.optional(),
+                nodeIds: targeted.nodeIds.optional(),
+              },
       (args) => {
         if (args.nodeIds && !args.fileId) throw Error('Include fileId with nodeIds')
         return bridge.send(method, args)
       },
     )
   }
+  if (reader) return reader
   register(
     'set_text_content',
     'Replace one fully selected plain web text layer with Unicode text or one updates entry containing plain HTML with br. Empty editors require allowEmpty. Check editorMatches and reopen the layer to verify persistence.',
