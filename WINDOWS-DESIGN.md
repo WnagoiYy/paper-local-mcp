@@ -11,6 +11,7 @@
 ~~~powershell
 npm run build:windows-design
 npm run build:windows-text
+npm run test:windows-design
 node --test windows-design.test.mjs windows-text.test.mjs
 ~~~
 
@@ -51,6 +52,8 @@ find_nodes 的 namePattern 用 * 匹配可见图层名。结果最多返回 100 
 只接受面板中可核对的可编辑字段。颜色使用 color 或 backgroundColor，允许十六进制、rgb 和 rgba。宽高范围为 1 到 8192 像素，透明度按百分比取整。发送前再次检查进程、窗口、文件、页面、选区地址、焦点和可见控件。重新读取文件信息或选区会使旧引用失效。引用最长有效 45 秒，写入尝试只使用一次。
 
 **风险**　同一地址可能对应多个图层。界面核对无法证明节点身份或完全排除同属性多选。操作可能改变多个对象。verified 只说明回读的属性控件值符合预期，persisted 为 false 表示未确认保存。若 stopped 为 true，先检查画布，不要自动重试。重新选择后再确认结果。
+
+成功修改后，若选区和焦点仍能核实，返回的 selection 包含最新 styles 和新的 nodeIds。用新引用继续查询或修改，旧引用已失效。缺少 selection 时需重新读取选区。
 
 ## 文字
 

@@ -18,7 +18,8 @@ internal static class Inspector
         {
             var header = controls.Single(r => r.Role == role && r.Name == name);
             var body = controls.Skip(Array.IndexOf(controls, header) + 1)
-                .TakeWhile(r => r.Role is not ("Text" or "CheckBox" or "Menu" or "Window")).ToArray();
+                .TakeWhile(r => r.Role is not ("Text" or "CheckBox" or "Menu" or "Window")
+                    && !(r.Role == "Button" && r.Name == "Font style")).ToArray();
             Require(body.Length <= 60);
             if (name == "Flex") Require(body.Any(r => r.Role == "Button" && r.Name == "Remove flex"));
             return body.Where(r => r.Role == "ComboBox").ToArray();

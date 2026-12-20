@@ -8,6 +8,8 @@ windows-text-tests/bin/
 windows-text-tests/obj/
 windows-design/bin/
 windows-design/obj/
+windows-design-tests/bin/
+windows-design-tests/obj/
 *.tgz
 *.sqlite*
 .env*

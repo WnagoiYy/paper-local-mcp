@@ -368,7 +368,7 @@ test('style preflight covers all fields and applies paint, radius and spacing wi
     controls.PaddingX,
     controls.PaddingY,
   ]
-  const { update, sent } = await open(t, { controls, inspector })
+  const { c, update, sent } = await open(t, { controls, inspector })
   const styles = {
     backgroundColor: 'rgba(170,187,204,0.5)',
     borderRadius: 12,
@@ -389,6 +389,19 @@ test('style preflight covers all fields and applies paint, radius and spacing wi
   assert.equal(controls.Fill.value, 'AABBCC')
   assert.equal(controls.FillOpacity.value, '50')
   assert.equal(outline.value, '444444')
+  const { fileId: active, nodeIds, styles: readback } = done.selection
+  assert.notEqual(nodeIds[0], done.nodeId)
+  assert.equal(readback.padding, '16px 24px')
+  assert.deepEqual(
+    (await c('get_computed_styles', { fileId: active, nodeIds })).nodes[0].styles,
+    readback,
+  )
+  const next = await c('update_styles', {
+    fileId: active,
+    updates: [{ nodeIds, styles: { gap: 12 } }],
+  })
+  assert.equal(next.selection.styles.gap, '12px')
+  await assert.rejects(c('get_node_info', { fileId: active, nodeIds }))
 })
 test('multi-property write stops after an unrelated control changes', async (t) => {
   const { update, sent } = await open(t, {
@@ -399,6 +412,21 @@ test('multi-property write stops after an unrelated control changes', async (t) 
   const stopped = await update({ width: 240, height: 32 })
   assert.equal(stopped.stopped, true)
   assert.equal(stopped.verified, false)
+  assert.equal(stopped.selection, undefined)
   assert.equal(sent.length, 1)
   await assert.rejects(update({ height: 32 }))
+})
+test('Flex spacing stops before the adjacent font controls', async (t) => {
+  const inspector = [
+    extra('Text', 'Flex'),
+    extra('Button', 'Remove flex'),
+    ...['4', '10', '12'].map((v) => extra('ComboBox', '', v)),
+    extra('Button', 'Font style'),
+    ...['18', '24', '0%'].map((v) => extra('ComboBox', '', v)),
+  ]
+  const { c, selection } = await open(t, { inspector })
+  const { nodes } = await c('get_computed_styles', { fileId, nodeIds: selection.nodeIds })
+  assert.equal(nodes[0].styles.padding, '12px 10px')
+  assert.equal(nodes[0].styles.fontSize, '18px')
+  assert.equal(nodes[0].styles.lineHeight, '24px')
 })

@@ -65,14 +65,14 @@ export function stylePlan(s, ref, input) {
     persisted: false,
   }
 }
-export async function applyStyles({ s, ref, plan, send, inspect, now }) {
+export async function applyStyles({ s, ref, plan, send, inspect, now, refreshed }) {
   const completed = []
+  const changes = plan.changes.filter((c) => !c.unchanged)
   let stage = s,
     inputSent = null,
     pending
   try {
-    for (const change of plan.changes) {
-      if (change.unchanged) continue
+    for (const change of changes) {
       const { property, desired } = change
       pending = property
       check(now() < ref.deadline, 'Review expired')
@@ -107,7 +107,7 @@ export async function applyStyles({ s, ref, plan, send, inspect, now }) {
       completed.push({ ...change, observed })
       stage = after
       pending = undefined
-      if (completed.length < plan.changes.filter((c) => !c.unchanged).length)
+      if (completed.length < changes.length)
         check(stage.eligible && stage.focus === s.focus, 'Focus changed before the next field')
     }
     return {
@@ -115,6 +115,7 @@ export async function applyStyles({ s, ref, plan, send, inspect, now }) {
       completed,
       inputSent,
       verified: true,
+      ...(stage.eligible && stage.focus === s.focus && { selection: refreshed(stage) }),
       ...(plan.property && { observed: stage.data.props[plan.property] }),
     }
   } catch (e) {

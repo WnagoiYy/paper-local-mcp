@@ -12,7 +12,11 @@ export function inspectorExtras(rows, fields = {}) {
     const indices = rows.flatMap((r, i) => (r.role === role && r.name === label ? [i] : []))
     if (indices.length !== 1) return []
     const list = rows.slice(indices[0] + 1)
-    const stop = list.findIndex((r) => ['Text', 'CheckBox', 'Menu', 'Window'].includes(r.role))
+    const stop = list.findIndex(
+      (r) =>
+        ['Text', 'CheckBox', 'Menu', 'Window'].includes(r.role) ||
+        (r.role === 'Button' && r.name === 'Font style'),
+    )
     const content = stop < 0 ? list : list.slice(0, stop)
     return content.length > 60 ? [] : content
   }

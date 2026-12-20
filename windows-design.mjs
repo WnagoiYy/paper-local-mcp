@@ -296,7 +296,7 @@ export function designServer(send, { writable = false, now = Date.now, textAdapt
   if (writable)
     tool(
       'update_styles',
-      'Update one selected layer with dimensions, opacity, solid paint, typography, radius or Flex spacing. Preview with prepareOnly. Values are checked before writing and after each field. Partial changes can remain.',
+      'Update one selected layer with dimensions, opacity, solid paint, typography, radius or Flex spacing. Preview with prepareOnly. Partial changes can remain. After a verified write use selection.nodeIds for the next read or edit when returned.',
       {
         fileId,
         updates: z.array(z.object({ nodeIds, styles }).strict()).length(1),
@@ -310,7 +310,24 @@ export function designServer(send, { writable = false, now = Date.now, textAdapt
         if (a.prepareOnly || done) return { ...plan, inputSent: false, verified: done }
         ticket = undefined
         search.clear()
-        return applyStyles({ s, ref, plan, send, inspect, now })
+        return applyStyles({
+          s,
+          ref,
+          plan,
+          send,
+          inspect,
+          now,
+          refreshed(after) {
+            ticket = issue(after)
+            return {
+              fileId: ticket.file,
+              pageId: after.data.pageId,
+              nodeIds: [ticket.id],
+              expiresAt: ticket.deadline,
+              styles: computed(after.data.props),
+            }
+          },
+        })
       },
     )
   return server

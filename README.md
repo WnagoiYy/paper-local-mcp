@@ -7,7 +7,7 @@ Independent MCP tools for local JSX drafts and experimental Paper Desktop editin
 需要 Node.js 24 或更高版本。发布包托管在 GitHub Releases，可直接用 npm 安装。默认模式生成本地草稿，不会改动打开的 Paper 文件。
 
 ~~~sh
-npm install -g https://github.com/WnagoiYy/paper-local-mcp/releases/download/v3.1.0/paper-local-mcp-3.1.0.tgz
+npm install -g https://github.com/WnagoiYy/paper-local-mcp/releases/download/v3.1.1/paper-local-mcp-3.1.1.tgz
 paper-local-mcp --version
 ~~~
 
@@ -18,7 +18,7 @@ paper-local-mcp --version
   "mcpServers": {
     "paper-local": {
       "command": "npx",
-      "args": ["-y", "https://github.com/WnagoiYy/paper-local-mcp/releases/download/v3.1.0/paper-local-mcp-3.1.0.tgz"]
+      "args": ["-y", "https://github.com/WnagoiYy/paper-local-mcp/releases/download/v3.1.1/paper-local-mcp-3.1.1.tgz"]
     }
   }
 }
