@@ -7,6 +7,7 @@
     "test": "node --test --test-concurrency=4",
     "start": "node server.mjs",
     "build:windows-design": "dotnet build native/windows-design/PaperLocal.Design.csproj --configuration Release",
+    "test:windows-capture": "dotnet run --project native/windows-capture-tests/PaperLocal.Capture.Tests.csproj --configuration Release && node --test tests/windows-screenshot.test.mjs",
     "start:windows-design": "node windows-design-server.mjs",
     "test:windows-design": "dotnet run --project native/windows-design-tests/PaperLocal.Design.Tests.csproj --configuration Release && node --test tests/windows-design.test.mjs",
     "build:windows-text": "dotnet build native/windows-text/PaperLocal.Text.csproj --configuration Release",

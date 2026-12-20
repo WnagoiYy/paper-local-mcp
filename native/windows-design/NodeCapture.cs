@@ -19,6 +19,7 @@ internal static class NodeCapture
     [DllImport("user32.dll")] static extern bool GetClientRect(nint window, out Rect rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(nint window, ref Point origin);
     [DllImport("user32.dll")] static extern bool PrintWindow(nint window, nint dc, uint flags);
+    [DllImport("user32.dll")] static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32.dll")] internal static extern bool IsIconic(nint window);
     [DllImport("gdi32.dll")] static extern nint CreateCompatibleDC(nint dc);
     [DllImport("gdi32.dll")] static extern bool DeleteDC(nint dc);
@@ -38,6 +39,14 @@ internal static class NodeCapture
     }
     public static byte[] Read(nint window, ScreenBox box)
     {
+        // UI Automation reports physical screen pixels even for a DPI-virtualized caller.
+        var previous = SetThreadDpiAwarenessContext(-4); // PER_MONITOR_AWARE_V2
+        Require(previous != 0);
+        try { return ReadPhysical(window, box); }
+        finally { Require(SetThreadDpiAwarenessContext(previous) != 0); }
+    }
+    static byte[] ReadPhysical(nint window, ScreenBox box)
+    {
         var client = Client(window);
         var x = checked((int)box.X - client.X);
         var y = checked((int)box.Y - client.Y);
@@ -55,11 +64,25 @@ internal static class NodeCapture
             Require(dib != 0 && pixels != 0);
             old = SelectObject(dc, dib);
             Require(old != 0 && old != -1);
-            // PW_CLIENTONLY | PW_RENDERFULLCONTENT
-            Require(PrintWindow(window, dc, 3) && GdiFlush() && Client(window) == client);
             var cropped = new byte[w*h*4];
-            for (int row=0; row<h; row++)
-                Marshal.Copy(pixels + ((y+row)*client.Width+x)*4, cropped, row*w*4, w*4);
+            bool Render(uint flags)
+            {
+                Require(Client(window) == client);
+                if (flags == 1)
+                    for (int row=0; row<h; row++)
+                        Marshal.Copy(cropped, row*w*4, pixels + ((y+row)*client.Width+x)*4, w*4);
+                var rendered = PrintWindow(window, dc, flags);
+                Require(GdiFlush() && Client(window) == client);
+                if (!rendered) return false;
+                for (int row=0; row<h; row++)
+                    Marshal.Copy(pixels + ((y+row)*client.Width+x)*4, cropped, row*w*4, w*4);
+                for (int i=0; i<cropped.Length; i+=4)
+                    if ((cropped[i] | cropped[i+1] | cropped[i+2]) != 0) return true;
+                return false;
+            }
+            // Some renderers return success but all-black pixels with PW_RENDERFULLCONTENT.
+            // Both attempts use PW_CLIENTONLY on exactly the same window.
+            Require(Render(3) || Render(1));
             var encoder = new PngBitmapEncoder();
             encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(w,h,96,96,PixelFormats.Bgr32,null,cropped,w*4)));
             using var buffer = new MemoryStream();

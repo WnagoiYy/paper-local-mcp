@@ -11,6 +11,8 @@ native/windows-design/bin/
 native/windows-design/obj/
 native/windows-design-tests/bin/
 native/windows-design-tests/obj/
+native/windows-capture-tests/bin/
+native/windows-capture-tests/obj/
 *.tgz
 *.sqlite*
 .env*
