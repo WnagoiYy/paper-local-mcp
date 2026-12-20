@@ -6,10 +6,10 @@
 
 ## 启动独立的 stdio 服务
 
-准备项目所需的 Node.js、.NET 8 Windows Desktop 运行时和兼容 SDK。在项目目录执行 `npm run build:windows-text`。MCP 客户端的启动命令为 `node`，参数依次为 `server.mjs` 的绝对路径和 `--windows-text`。从项目目录启动的等效命令如下。
+准备项目所需的 Node.js、.NET 8 Windows Desktop 运行时和兼容 SDK。在项目目录执行 `npm run build:windows-text`。MCP 客户端的启动命令为 `node`，参数为 `native/windows-text/server.mjs` 的绝对路径。从项目目录启动的等效命令如下。
 
 ```powershell
-node server.mjs --windows-text
+node native/windows-text/server.mjs
 ```
 
 普通启动不加载该模块。检查 `connection_status.windowsText.enabled`，只有为真时才有此入口。服务不保持与 Paper 的长连接，`connected` 和 `liveTools` 不表示选区状态。

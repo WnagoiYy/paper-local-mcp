@@ -76,6 +76,7 @@ async function connect(code) {
           s.busy ||
           ![
             'get_basic_info',
+            'get_tokens',
             'get_children',
             'get_tree_summary',
             'find_nodes',

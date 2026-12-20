@@ -175,27 +175,41 @@ async function loadFile(path) {
   }
 }
 
+export function fontDirectories(
+  os = platform(),
+  home = homedir(),
+  env = globalThis.process?.env ?? {},
+) {
+  if (os === 'darwin')
+    return ['/System/Library/Fonts', '/Library/Fonts', join(home, 'Library', 'Fonts')]
+  if (os === 'linux')
+    return [
+      '/usr/share/fonts',
+      '/usr/local/share/fonts',
+      join(home, '.fonts'),
+      join(env.XDG_DATA_HOME || join(home, '.local', 'share'), 'fonts'),
+    ]
+  if (os === 'win32')
+    return [
+      join(env.WINDIR || 'C:/Windows', 'Fonts'),
+      join(env.LOCALAPPDATA || join(home, 'AppData', 'Local'), 'Microsoft', 'Windows', 'Fonts'),
+    ]
+  return []
+}
 async function scan() {
-  const paths = []
+  const paths = fontDirectories()
   let incomplete = false,
     unsupported = 0
-  if (platform() === 'win32') {
-    const env = globalThis.process?.env
-    paths.push(join(env?.WINDIR || 'C:/Windows', 'Fonts'))
-    paths.push(
-      join(
-        env?.LOCALAPPDATA || join(homedir(), 'AppData', 'Local'),
-        'Microsoft',
-        'Windows',
-        'Fonts',
-      ),
-    )
-  }
   const files = []
   for (const dir of paths) {
     try {
-      for (const e of await readdir(dir, { withFileTypes: true }))
+      for (const e of await readdir(dir, { withFileTypes: true })) {
+        if (e.isDirectory() && !e.isSymbolicLink()) {
+          if (paths.length < 512) paths.push(join(dir, e.name))
+          else incomplete = true
+        }
         if (e.isFile() && /\.(otf|ttf|ttc|otc)$/i.test(e.name)) files.push(join(dir, e.name))
+      }
     } catch (e) {
       if (e.code !== 'ENOENT') incomplete = true
     }
@@ -261,6 +275,6 @@ export async function localFontInfo(requested) {
     incomplete,
     unsupported,
     scope:
-      'Windows OpenType files only. Availability means a local family record was found. Paper file usage, activation and remote fonts are unknown.',
+      'Local OpenType files only. Availability means a local family record was found. Paper file usage, activation and remote fonts are unknown.',
   }
 }

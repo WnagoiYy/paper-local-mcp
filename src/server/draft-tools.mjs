@@ -27,7 +27,7 @@ export function makeServer(compat) {
   )
   const instructions =
     'Start with get_guide({topic:"paper-mcp-instructions"}). Independent mode. Use write_jsx and review_design for drafts. Use desktop_guide for the actual Paper UI. Draft writes never update the desktop automatically. For the optional paired web editor use browser_status before browser_get_selection.'
-  const server = new McpServer({ name: 'paper-local', version: '3.1.1' }, { instructions })
+  const server = new McpServer({ name: 'paper-local', version: '3.2.0' }, { instructions })
   server.registerTool(
     'get_guide',
     {
@@ -383,9 +383,12 @@ export function makeServer(compat) {
   register(
     'get_font_family_info',
     { familyNames },
-    'Test local font availability in offline Edge. Include Windows OpenType metadata for matching families, weight and variable axes. Paper may offer additional fonts.',
+    'Test local font availability in offline Chromium. Include local OpenType metadata for matching families, weight and variable axes. Paper may offer additional fonts.',
     async (a) => {
-      const browser = await chromium.launch({ channel: 'msedge', headless: true })
+      const browser = await chromium.launch({
+        channel: process.platform === 'win32' ? 'msedge' : 'chrome',
+        headless: true,
+      })
       try {
         const page = await browser.newPage({ offline: true })
         const metadata = await localFontInfo(a.familyNames)
@@ -436,7 +439,7 @@ export function makeServer(compat) {
           incomplete: metadata.incomplete,
           unsupported: metadata.unsupported,
           scope:
-            'available means offline Edge loaded the requested name or a matching local face. Check matchedLocalName. styles and groups describe Windows OpenType records, not necessarily all usable faces. Paper file usage and remote fonts are unknown.',
+            'available means offline Chromium loaded the requested name or a matching local face. Check matchedLocalName. styles and groups describe local OpenType records, not necessarily all usable faces. Paper file usage and remote fonts are unknown.',
         }
       } finally {
         await browser.close()
@@ -446,7 +449,7 @@ export function makeServer(compat) {
   register(
     'get_computed_styles',
     { nodeIds: ids.max(100) },
-    'Measure selected local nodes with their ancestors in offline Edge.',
+    'Measure selected local nodes with their ancestors in offline Chromium.',
     async (a, r, get) => {
       const wanted = new Set(a.nodeIds)
       a.nodeIds.forEach(get)
@@ -483,7 +486,7 @@ export function makeServer(compat) {
   register(
     'get_screenshot',
     shotSchema,
-    'Render a local HTML preview in offline Edge. Not a live Paper screenshot.',
+    'Render a local HTML preview in offline Chromium. Not a live Paper screenshot.',
     (a, r, get) => preview({ ...a, tokens: r.tokens }, get(a.nodeId)),
   )
   register(
@@ -494,7 +497,10 @@ export function makeServer(compat) {
   )
   async function preview(a, node, review = false) {
     const html = render(node)
-    const browser = await chromium.launch({ channel: 'msedge', headless: true })
+    const browser = await chromium.launch({
+      channel: process.platform === 'win32' ? 'msedge' : 'chrome',
+      headless: true,
+    })
     try {
       const page = await browser.newPage({
         javaScriptEnabled: false,

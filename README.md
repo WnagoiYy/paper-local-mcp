@@ -1,42 +1,34 @@
 # paper-local-mcp
 
-Independent MCP tools for local JSX drafts and experimental Paper Desktop editing on Windows. No official Paper MCP connection or clipboard is required. The default server edits local drafts only.
+通过标准 MCP stdio 连接 Codex。无需官方 Paper MCP、剪贴板或 .NET。3.2.0 的 npm 包不包含 Windows 桌面辅助程序。
 
 ## 快速安装
 
-需要 Node.js 24 或更高版本。发布包托管在 GitHub Releases，可直接用 npm 安装。默认模式生成本地草稿，不会改动打开的 Paper 文件。
+需要 Node.js 24 或更高版本。下载源码后在项目目录安装，也可安装已经打包的 npm 文件。
 
 ~~~sh
-npm install -g https://github.com/WnagoiYy/paper-local-mcp/releases/download/v3.1.1/paper-local-mcp-3.1.1.tgz
+npm ci
+npm install -g . --install-links
 paper-local-mcp --version
 ~~~
 
-支持 stdio 的 MCP 客户端可直接使用以下配置，无需全局安装。
+## Codex 配置
 
-~~~json
-{
-  "mcpServers": {
-    "paper-local": {
-      "command": "npx",
-      "args": ["-y", "https://github.com/WnagoiYy/paper-local-mcp/releases/download/v3.1.1/paper-local-mcp-3.1.1.tgz"]
-    }
-  }
-}
-~~~
-
-在 Codex 中，完成全局安装后可选用以下入口。Windows 前台模式需要 x64 Windows 和 .NET 8 Desktop Runtime，压缩包已包含编译后的辅助程序。
+按用途选择一个入口。网页模式使用和官方同名的工具，直接由本地服务处理。
 
 ~~~toml
 [mcp_servers.paper_local]
 command = "paper-local-mcp"
-args = []
-
-[mcp_servers.paper_design_local]
-command = "paper-local-mcp"
-args = ["--windows-design"]
+args = ["--browser"]
 ~~~
 
-Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，需要改已全选的单行文字时追加 `--windows-text`。请先在测试文件中验证。详见 [Windows 配置与限制](docs/WINDOWS-DESIGN.md)。
+| args | 数据来源 |
+|---|---|
+| `["--browser"]` | 通过[扩展配对](docs/BROWSER.md)读取已登录的 Paper 网页，修改当前全选的纯文字 |
+| `["--public-page", "https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1"]` | 直接读取公开页面，不需要扩展 |
+| `[]` | 本地 SQLite 草稿，默认不会修改 Paper 文件 |
+
+公开页面渲染和草稿预览在 Windows 上使用 Edge，在 macOS 和 Linux 上使用 Chrome。当前只在 Windows 上完成了实测。旧版 v3.1.1 发布包仍包含早期的 Windows 工具。
 
 命令行版本将草稿和导出文件放在用户目录的 `.paper-local-mcp` 中。源码入口 node server.mjs 默认使用 .local/，已有根目录 drafts.sqlite 时继续读取旧库。可通过 PAPER_LOCAL_DB 和 PAPER_EXPORT_DIR 自定义路径。
 
@@ -52,25 +44,14 @@ Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，�
 
 本机服务 paper_local 独立启动。按需读取，不运行常驻文档观察器。
 
-普通客户端可单独启动 [Windows 前台设计服务](docs/WINDOWS-DESIGN.md)，通过一个 stdio 连接查询选区和属性，按需开启样式及单行文字修改。已验证服务启动和工具发现，读写仅在模拟窗口测试。默认配置未启用。
-
-可选的 [Windows 前台文字实验](docs/WINDOWS-TEXT.md) 让普通 stdio 客户端通过 get_selection、get_node_info、get_jsx 和 set_text_content 处理整段选中的单行文字。允许原生输入的独立宿主也可接入批量 set_text_content，逐层替换中文并重新打开核对。默认关闭，尚未验证原生模块能否在真实 Paper 中写入并保存。
-
 - 直接操作 Paper 时，Codex 通过桌面适配器读取编辑器界面，使用原生图层面板、属性框和画布工具。真实操作需要 Paper 窗口和 Codex 电脑操作宿主。
 - [批量修改样式](docs/DESKTOP.md#批量修改样式) 可分别设置纯色填充的透明度、图层透明度和混合模式。已在测试画框上修改、重选核对并恢复。
 - 需要完整静态 JSX 树的批量生成、样式检查和导出时，用独立草稿服务。草稿文件存入 SQLite，不会自动写入 Paper。
 - [浏览器扩展](docs/BROWSER.md) 是实验功能。离线 Edge 页面已通过空白输入、多行中文替换与撤销测试，尚未在真实 Paper 网页验证。默认关闭。
 
-当前 server.mjs 不启动 Paper CLI，不调用官方 MCP，不读取或写入剪贴板。历史入口已分离，旧环境变量 PAPER_LOCAL_LEGACY 对本入口无效。既有独立的官方 paper 配置未改动。当前源码的 paper_local 会话应能返回 independent=true、liveTools=0、browserTools=13。
+当前 server.mjs 不启动 Paper CLI，不调用官方 MCP，不读取或写入剪贴板。历史入口已分离，旧环境变量 PAPER_LOCAL_LEGACY 对本入口无效。既有独立的官方 paper 配置未改动。当前源码的 paper_local 会话应能返回 independent=true、liveTools=0、browserTools=14。
 
 源码新增 [公开页面只读模式](docs/BROWSER.md) 和配对扩展模式。公开页面模式已用真实 Paper 样例验证，支持按节点 ID 查询子层、树摘要、文字和计算样式，截图并导出图片、多页 PDF、JSX 或 React 组件。结果限于已渲染的节点。v3.1.1 安装包不包含这两个独立入口。
-
-若只需要公开网页查询，可直接安装已验证的 GitHub 源码版本。Windows 需要 Edge，其他系统需要 Chrome。源码安装不包含 Windows 原生辅助程序的编译产物。
-
-~~~sh
-npm install --ignore-scripts https://codeload.github.com/WnagoiYy/paper-local-mcp/tar.gz/2a88962664467fe750ba76eccb0a47b767ad46c4
-node node_modules/paper-local-mcp/cli.mjs --public-page https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1
-~~~
 
 读取图片填充时，get_fill_image 会按需请求 Paper 属性面板显示的公开图片链接。这项功能需要网络。它不传登录凭据，也不跟随跳转。stdio 的 connection_status 通过 assetRequests 单独统计本次服务进程的素材请求，不包含桌面会话和 Paper 客户端自己的流量。
 
@@ -86,7 +67,7 @@ Codex 先调用 get_guide 和 desktop_guide。按照 [桌面连接说明](docs/D
 
 | 路径 | 工具范围 | 关键限制 |
 |---|---|---|
-| 本机 stdio | 29 个本地工具、1 个图片预览工具、2 个快照工具、13 个可选浏览器工具和 connection_status | 本地草稿 ID 只用于草稿 |
+| 本机 stdio | 29 个本地工具、1 个图片预览工具、2 个快照工具、14 个可选浏览器工具和 connection_status | 本地草稿 ID 只用于草稿 |
 | 电脑操作宿主 | 107 个读取、编辑及分步操作工具，支持按层级批量展开多个分支，跨会话重新定位已核对的可见图层 | 需要可操作窗口。图层引用依赖可见图层列表，受布局和界面语言影响 |
 | [读取已有画板](docs/DESKTOP.md#按需读取已有画板) | inspect_subtree 核对可见行、直接父级、正文和样式，生成树摘要与 JSX。7 个查询和导出入口可复用同一份快照 | 首次读取会切换选区，逐步确认。快照只保留本次会话最近 4 份，不包含未展开的内容 |
 | [关联项目组件](docs/DESKTOP.md#关联项目组件) | set_component_link 核对本地实现与调用示例。export_jsx 可[直接引用组件](examples/PageCount.linked.jsx) | 仅无参静态组件。关联保存在本地，Paper 与协作者看不到 |

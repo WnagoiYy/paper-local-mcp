@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { parseBody } from '../design/text-update.mjs'
 import { renderedJSX } from './rendered-jsx.mjs'
 import { registerPublicRaster } from './public-raster.mjs'
+import { searchShape } from '../design/node-search.mjs'
 
 export function makeBridge() {
   let listener,
@@ -185,6 +186,56 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   const nodeId = z.string().regex(/^[\w.@%\[\]-]{1,256}$/)
   const scope = { fileId: id, pageId: id.optional() }
   if (reader) registerPublicRaster(server, reader, scope)
+  register(
+    'get_tokens',
+    'Read observed Paper CSS variables from rendered layers. Names retain the raw --x- form in rawName. Filter normalized names with * wildcards. Conflicting values are listed in unresolved, never emitted in CSS.',
+    {
+      ...scope,
+      format: z.enum(['json', 'css', 'tailwind']).default('json'),
+      namePattern: z.string().max(120).default('*'),
+      types: z
+        .array(
+          z.enum([
+            'color',
+            'fontFamily',
+            'fontSize',
+            'fontWeight',
+            'lineHeight',
+            'letterSpacing',
+            'radius',
+            'spacing',
+            'opacity',
+            'shadow',
+            'breakpoint',
+            'container',
+            'unknown',
+          ]),
+        )
+        .max(16)
+        .optional(),
+    },
+    async (args) => {
+      const data = await bridge.send('get_tokens', args)
+      if (args.format === 'json') return data
+      const rules = data.tokens.map(({ name, value }) => {
+        if (
+          typeof name !== 'string' ||
+          !/^--[a-zA-Z][\w-]{0,120}$/.test(name) ||
+          typeof value !== 'string' ||
+          !value ||
+          value.length > 500 ||
+          /[;{}<>\\]|url\s*\(|@import|\/\*/i.test(value)
+        )
+          throw Error('Unsupported token declaration')
+        return '  ' + name + ': ' + value + ';'
+      })
+      return {
+        ...data,
+        [args.format]:
+          (args.format === 'css' ? ':root' : '@theme') + ' {\n' + rules.join('\n') + '\n}',
+      }
+    },
+  )
   const targeted = { ...scope, nodeIds: z.array(nodeId).min(1).max(20) }
   for (const method of ['get_jsx', 'export_jsx']) {
     const react = method === 'export_jsx'
@@ -210,18 +261,23 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   for (const method of ['get_children', 'get_tree_summary', 'find_nodes']) {
     register(
       method,
-      'Query rendered DOM node markers on the current page. Only marked descendants are observable. Results are partial. find_nodes matches a name substring or textValue with * wildcards.',
+      'Query rendered DOM node markers on the current page. Results are partial. find_nodes combines textValue and namePattern wildcards with AND filters on computed styles or explicit CSS variable bindings.',
       method === 'find_nodes'
         ? {
             ...scope,
             nodeId: nodeId.optional(),
             name: z.string().max(200).optional(),
-            textValue: z.string().max(300).optional(),
+            ...searchShape,
+            componentId: z.string().max(256).optional(),
           }
         : method === 'get_tree_summary'
           ? { ...targeted, depth: z.number().int().min(0).max(10).default(3) }
           : targeted,
-      (args) => bridge.send(method, args),
+      (args) => {
+        if (args.componentId !== undefined)
+          throw Error('Component identity is unavailable from rendered nodes')
+        return bridge.send(method, args)
+      },
     )
   }
   for (const method of [

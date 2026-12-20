@@ -135,6 +135,42 @@ test(
       assert.equal((await call('browser_status')).pageId, pageId)
     }
     await pair()
+    await page.evaluate(() => {
+      const card = document.querySelector('[data-node-id=card]')
+      card.style.cssText =
+        '--x-color-ink:#112233;--x-radius-sm:4px;--unrelated:other;background-color:var(--x-color-ink);border-radius:var(--x-radius-sm)'
+      card.firstElementChild.style.cssText =
+        '--x-color-ink:#445566;color:var(--x-color-ink);font-size:20px'
+    })
+    const tokens = await call('get_tokens', { fileId, format: 'css' })
+    assert.equal(tokens.unresolved[0].name, '--color-ink')
+    assert.equal(tokens.unresolved[0].variants.length, 2)
+    assert.match(tokens.css, /--radius-sm: 4px;/)
+    assert.doesNotMatch(tokens.css, /ink|unrelated/)
+    const filtered = await call('find_nodes', {
+      fileId,
+      filters: [{ styleName: 'backgroundColor', styleValue: '--x-color-ink' }],
+    })
+    assert.deepEqual(
+      filtered.nodes.map((n) => n.id),
+      ['card'],
+    )
+    assert.equal(
+      (
+        await call('find_nodes', {
+          fileId,
+          filters: [
+            { styleName: 'color', styleValue: '--color-ink' },
+            { styleName: 'font-size', styleValue: '19px' },
+          ],
+        })
+      ).total,
+      0,
+    )
+    await assert.rejects(
+      call('find_nodes', { fileId, componentId: 'unknown' }),
+      /Component identity/,
+    )
     const [leaf] = (await call('get_children', { fileId, nodeIds: ['card'] })).parents[0].children
     const write = (nodeId = leaf.id) =>
       call('set_text_content', { fileId, updates: [{ nodeId, html: '新标题 🌄' }] })

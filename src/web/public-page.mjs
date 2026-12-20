@@ -82,6 +82,7 @@ export function publicReader(
       closed ||
       ![
         'get_basic_info',
+        'get_tokens',
         'get_children',
         'get_tree_summary',
         'get_node_info',

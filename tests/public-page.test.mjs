@@ -98,6 +98,30 @@ test(
       assert.ok(tree.summaries[0].children.some((n) => n.id === first.id))
       assert.match(detail.nodes[0].textContent, /library/i)
       assert.match(css.nodes[0].styles.fontSize, /px$/)
+      const colors = await call('get_tokens', {
+        format: 'css',
+        namePattern: '--color-*',
+        types: ['color'],
+      })
+      assert.ok(colors.tokens.length > 1)
+      assert.match(colors.css, /--color-background:\s*oklch\(/)
+      assert.deepEqual(css.nodes[0].tokenBindings.color, ['--color-background'])
+      const radii = await call('get_tokens', { format: 'tailwind', types: ['radius'] })
+      assert.match(radii.tailwind, /@theme \{/)
+      assert.match(radii.tailwind, /--radius-md:\s*8px;/)
+      const filtered = await call('find_nodes', {
+        nodeId: first.parentId,
+        textValue: '*library*',
+        filters: [
+          { styleName: 'fontSize', styleValue: css.nodes[0].styles.fontSize },
+          { styleName: 'color', styleValue: 'var(--color-background)' },
+        ],
+      })
+      assert.deepEqual(
+        filtered.nodes.map((n) => n.id),
+        [first.id],
+      )
+      assert.equal(filtered.nodes[0].matched.length, 2)
       assert.equal(child.complete, false)
       const root = child.parents[0].parentId
       assert.ok(root)

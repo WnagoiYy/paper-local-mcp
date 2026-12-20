@@ -1,7 +1,7 @@
 {
   "name": "paper-local-mcp",
-  "version": "3.1.1",
-  "description": "Independent Paper Desktop operations and local JSX drafts",
+  "version": "3.2.0",
+  "description": "Independent local JSX drafts and Paper web tools",
   "main": "server.mjs",
   "scripts": {
     "test": "node --test --test-concurrency=4",
@@ -11,7 +11,7 @@
     "test:windows-design": "dotnet run --project native/windows-design-tests/PaperLocal.Design.Tests.csproj --configuration Release && node --test tests/windows-design.test.mjs",
     "build:windows-text": "dotnet build native/windows-text/PaperLocal.Text.csproj --configuration Release",
     "test:windows-text": "dotnet run --project native/windows-text-tests/PaperLocal.Text.Tests.csproj --configuration Release && node native/windows-text-tests/protocol.mjs",
-    "start:windows-text": "node server.mjs --windows-text",
+    "start:windows-text": "node native/windows-text/server.mjs",
     "verify": "node scripts/verify-config.mjs",
     "format": "prettier --write \"*.mjs\" \"src/**/*.mjs\" \"scripts/*.mjs\" \"tests/*.mjs\" \"browser/*.js\" \"tests/fixtures/*.mjs\" \"native/windows-text-tests/*.mjs\"",
     "format:check": "prettier --check \"*.mjs\" \"src/**/*.mjs\" \"scripts/*.mjs\" \"tests/*.mjs\" \"browser/*.js\" \"tests/fixtures/*.mjs\" \"native/windows-text-tests/*.mjs\""
@@ -58,24 +58,17 @@
   },
   "homepage": "https://github.com/WnagoiYy/paper-local-mcp#readme",
   "files": [
-    "src/**/*.mjs",
+    "src/server/**/*.mjs",
+    "src/design/**/*.mjs",
+    "src/desktop/**/*.mjs",
+    "src/export/**/*.mjs",
+    "src/web/**/*.mjs",
     "cli.mjs",
     "client.mjs",
     "desktop.mjs",
     "server.mjs",
-    "windows-design-server.mjs",
     "browser",
     "examples",
-    "native/windows-design/*.cs",
-    "native/windows-design/*.csproj",
-    "native/windows-design/bin/Release/net8.0-windows/PaperLocal.Design.dll",
-    "native/windows-design/bin/Release/net8.0-windows/PaperLocal.Design.deps.json",
-    "native/windows-design/bin/Release/net8.0-windows/PaperLocal.Design.runtimeconfig.json",
-    "native/windows-text/*.cs",
-    "native/windows-text/*.csproj",
-    "native/windows-text/bin/Release/net8.0-windows/PaperLocal.Text.dll",
-    "native/windows-text/bin/Release/net8.0-windows/PaperLocal.Text.deps.json",
-    "native/windows-text/bin/Release/net8.0-windows/PaperLocal.Text.runtimeconfig.json",
     "docs"
   ]
 }

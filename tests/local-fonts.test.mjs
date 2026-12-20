@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { openDesktop } from '../desktop.mjs'
-import { familyNames, matchFamilies, readFontFaces } from '../src/design/local-fonts.mjs'
+import {
+  fontDirectories,
+  familyNames,
+  matchFamilies,
+  readFontFaces,
+} from '../src/design/local-fonts.mjs'
 
 // One small synthetic face, including a localized family and a variable axis.
 // Collections intentionally share absolute table offsets.
@@ -156,4 +161,15 @@ test('desktop family lookups require the active file, support the legacy visible
   assert.equal(r.remoteFonts, 'not queried')
   assert.equal(r.fontsPerFamily.PaperMissingFont1234567.available, false)
   assert.ok(!JSON.stringify(r).includes('Windows\\Fonts'))
+})
+
+test('font lookup chooses platform-specific roots', () => {
+  const mac = fontDirectories('darwin', '/test', {})
+  assert.ok(mac.includes('/System/Library/Fonts'))
+  assert.ok(mac.at(-1).replaceAll('\\', '/').endsWith('/test/Library/Fonts'))
+  const linux = fontDirectories('linux', '/test', { XDG_DATA_HOME: '/example' })
+  assert.ok(linux.includes('/usr/share/fonts'))
+  assert.ok(linux.at(-1).replaceAll('\\', '/').endsWith('/example/fonts'))
+  assert.equal(fontDirectories('win32', '/example', {}).length, 2)
+  assert.deepEqual(fontDirectories('unknown', '/test', {}), [])
 })

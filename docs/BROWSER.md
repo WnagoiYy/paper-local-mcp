@@ -17,7 +17,7 @@
 }
 ~~~
 
-这个入口注册 11 个查询和导出工具。只接受包含文件和页面 ID 的链接，不带选区、查询参数或片段。不会申请权限或打开登录页供用户操作。首次加载依赖网络，当前画布以外的图层可能未渲染。
+这个入口注册 12 个查询和导出工具。只接受包含文件和页面 ID 的链接，不带选区、查询参数或片段。不会申请权限或打开登录页供用户操作。首次加载依赖网络，当前画布以外的图层可能未渲染。
 
 ### 按节点截图和导出
 
@@ -55,6 +55,8 @@ node --test tests/public-page.test.mjs
 2. 用 `get_children` 传 `{"fileId":"test","pageId":"p1","nodeIds":["card"]}`，示例 ID 需替换为上一步结果。parents 中的 children 只包含下一层带标记元素。get_tree_summary 另支持 depth，默认 3，最大 10。
 3. get_node_info 和 get_computed_styles 接受同样的 ID。find_nodes 用 fileId、可选的 nodeId 限定分支。name 匹配图层名片段，textValue 匹配文字内容，支持星号通配符。图层名可能为空。查询结果本身不授予编辑权限。
 4. get_jsx 和 export_jsx 接受 fileId、nodeId 和可选的 styles（inline 或 tailwind）。前者返回静态 JSX，可加 includeRootPositioning 保留根节点定位。后者生成可编译的 React 默认导出。每次最多读取 200 个已渲染节点、40 层子节点。图片、矢量路径、字体文件、组件定义和没有节点标记的包装层可能缺失。omittedAssetNodes 列出检测到缺失素材的节点。
+
+get_tokens 从已渲染图层读取 CSS 变量，支持 json、css 和 tailwind。namePattern 可传 `--color-*`。rawName 保留网页的 `--x-` 前缀，类型按变量名归类。同名变量在不同图层取值不同时列入 unresolved。get_computed_styles 的 tokenBindings 只显示可核对的内联变量绑定。find_nodes 的 filters 可以组合多个条件，例如 `[{"styleName":"color","styleValue":"var(--color-background)"},{"styleName":"fontSize","styleValue":"12px"}]`。
 
 每次查询重新读取 data-paper-node-id 或 data-node-id，按 data-parent-id 或最近的带标记祖先建树。重复 ID、父级冲突、缺失父级或循环会阻止查询。未挂载元素和没有标记的中间层可能缺失，因此 complete 始终为 false。DOM 层级与 Paper 文档内部层级是否一致尚未验证。
 

@@ -31,6 +31,7 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
   if (
     [
       'get_basic_info',
+      'get_tokens',
       'get_children',
       'get_tree_summary',
       'find_nodes',
@@ -144,37 +145,140 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
       if (!row) throw Error('Node is not rendered on this page')
       return row
     }
+    function glob(query, value) {
+      if (query === undefined) return true
+      const pattern = query.toLowerCase().split('*')
+      if (value === undefined) return false
+      const text = value.toLowerCase()
+      if (pattern.length === 1) return text === pattern[0]
+      if (!text.startsWith(pattern[0]) || !text.endsWith(pattern.at(-1))) return false
+      let pos = pattern[0].length
+      for (const part of pattern.slice(1, -1)) {
+        const i = text.indexOf(part, pos)
+        if (i < 0) return false
+        pos = i + part.length
+      }
+      return pos <= text.length - pattern.at(-1).length
+    }
+    const tokenName = (raw) => '--' + raw.slice(4)
+    const variable = /^--x-[a-zA-Z][a-zA-Z0-9_-]{0,120}$/
+    if (method === 'get_tokens') {
+      const families = [
+        ['font-weight', 'fontWeight'],
+        ['font-size', 'fontSize'],
+        ['text', 'fontSize'],
+        ['font', 'fontFamily'],
+        ['color', 'color'],
+        ['radius', 'radius'],
+        ['spacing', 'spacing'],
+        ['tracking', 'letterSpacing'],
+        ['leading', 'lineHeight'],
+        ['opacity', 'opacity'],
+        ['breakpoint', 'breakpoint'],
+        ['container', 'container'],
+        ['shadow', 'shadow'],
+      ]
+      const found = new Map()
+      let scanned = 0
+      for (const { el, id } of nodes.values()) {
+        if (
+          !el.getAttributeNames().some((k) => k.startsWith('data-token-')) &&
+          !el.getAttribute('style')?.includes('--x-')
+        )
+          continue
+        const css = getComputedStyle(el)
+        scanned++
+        for (const raw of css) {
+          if (!variable.test(raw)) continue
+          const name = tokenName(raw)
+          if (!glob(args.namePattern, name) && !glob(args.namePattern, raw)) continue
+          const type =
+            families.find(
+              ([prefix]) => name === '--' + prefix || name.startsWith('--' + prefix + '-'),
+            )?.[1] ?? 'unknown'
+          if (args.types && !args.types.includes(type)) continue
+          const value = css.getPropertyValue(raw).trim()
+          if (!found.has(name)) found.set(name, { name, rawName: raw, type, values: new Map() })
+          const values = found.get(name).values
+          if (!value || value.length > 500 || /[;{}<>\\]|url\s*\(|@import|\/\*/i.test(value))
+            continue
+          if (!values.has(value)) values.set(value, { value, exampleNodeId: id, observations: 0 })
+          values.get(value).observations++
+        }
+      }
+      const tokens = [],
+        unresolved = []
+      for (const { values, ...entry } of found.values()) {
+        if (values.size === 1) tokens.push({ ...entry, ...values.values().next().value })
+        else
+          unresolved.push({
+            ...entry,
+            reason: values.size ? 'multiple rendered values' : 'unsupported value',
+            variants: [...values.values()].slice(0, 5),
+          })
+      }
+      return {
+        ...base,
+        scanned,
+        tokens,
+        unresolved,
+        scope:
+          'Observed CSS variables on rendered Paper layers. Names omit the x- prefix. Values reflect rendered scopes, not a complete theme library.',
+      }
+    }
+    const properties =
+      'display position width height top left color background-color font-size font-family font-weight font-style text-align line-height letter-spacing opacity border-radius border-top-left-radius border-top-right-radius border-bottom-left-radius border-bottom-right-radius gap row-gap column-gap padding padding-left padding-top padding-right padding-bottom margin flex-direction justify-content align-items border-color border-width box-shadow'.split(
+        ' ',
+      )
+    const kebab = (k) => k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase())
+    function bindings(el, k) {
+      const refs = el.style.getPropertyValue(k).matchAll(/var\(\s*(--x-[a-zA-Z0-9_-]+)/g)
+      return [...new Set([...refs].map((m) => m[1]).filter((n) => variable.test(n)))]
+    }
     if (method === 'find_nodes') {
       const start = args.nodeId ? lookup(args.nodeId) : null
       const scope = start ? [start] : [...roots]
       for (const row of scope) scope.push(...row.children)
-      const pattern = args.textValue?.toLowerCase().split('*')
-      function matchesText(value) {
-        if (!pattern) return true
-        if (value === undefined) return false
-        const text = value.toLowerCase()
-        if (pattern.length === 1) return text === pattern[0]
-        if (!text.startsWith(pattern[0]) || !text.endsWith(pattern.at(-1))) return false
-        let pos = pattern[0].length
-        for (const part of pattern.slice(1, -1)) {
-          const i = text.indexOf(part, pos)
-          if (i < 0) return false
-          pos = i + part.length
+      const filters = (args.filters ?? []).map((f) => ({
+        keys: properties.filter((k) => glob(kebab(f.styleName ?? '*'), k)),
+        value: f.styleValue ?? '*',
+      }))
+      const matches = []
+      let total = 0
+      for (const r of scope) {
+        if (args.name && !r.name.toLowerCase().includes(args.name.toLowerCase())) continue
+        if (
+          !glob(args.namePattern, r.name) ||
+          !glob(args.textValue, args.textValue !== undefined ? textOf(r) : undefined)
+        )
+          continue
+        const matched = []
+        const css = filters.length ? getComputedStyle(r.el) : null
+        for (const { keys, value } of filters) {
+          const key = keys.find(
+            (k) =>
+              glob(value, css.getPropertyValue(k)) ||
+              bindings(r.el, k).some((raw) =>
+                [raw, tokenName(raw)].some((n) => glob(value, n) || glob(value, 'var(' + n + ')')),
+              ),
+          )
+          if (!key) break
+          matched.push({
+            styleName: key,
+            styleValue: css.getPropertyValue(key).slice(0, 256),
+            tokens: bindings(r.el, key).map(tokenName),
+          })
         }
-        return pos <= text.length - pattern.at(-1).length
+        if (matched.length !== filters.length) continue
+        total++
+        if (matches.length < 100)
+          matches.push({ ...info(r), textContent: textOf(r)?.slice(0, 200), matched })
       }
-      const matches = scope.filter(
-        (r) =>
-          (!args.name || r.name.toLowerCase().includes(args.name.toLowerCase())) &&
-          matchesText(pattern ? textOf(r) : undefined),
-      )
       return {
         ...base,
-        nodes: matches
-          .slice(0, 100)
-          .map((r) => ({ ...info(r), textContent: textOf(r)?.slice(0, 200) })),
-        total: matches.length,
-        truncated: matches.length > 100,
+        nodes: matches,
+        total,
+        truncated: total > matches.length,
       }
     }
     if (method === 'rendered_subtree') {
@@ -242,20 +346,15 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
           return {
             nodeId: r.id,
             styles: Object.fromEntries(
-              [
-                'display',
-                'width',
-                'height',
-                'color',
-                'backgroundColor',
-                'fontSize',
-                'fontFamily',
-                'fontWeight',
-                'opacity',
-                'borderRadius',
-                'gap',
-                'padding',
-              ].map((k) => [k, styles[k].slice(0, 256)]),
+              properties.map((k) => [
+                k.replace(/-([a-z])/g, (_, c) => c.toUpperCase()),
+                styles.getPropertyValue(k).slice(0, 256),
+              ]),
+            ),
+            tokenBindings: Object.fromEntries(
+              properties
+                .map((k) => [k, bindings(r.el, k).map(tokenName)])
+                .filter(([, v]) => v.length),
             ),
           }
         }),
