@@ -57,8 +57,11 @@ Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，�
 
 源码新增 [公开页面只读模式](BROWSER.md) 和配对扩展模式。公开页面模式已用真实 Paper 样例验证，支持按节点 ID 查询子层、树摘要、文字和计算样式。结果限于已渲染的节点。v3.1.1 安装包不包含这两个独立入口。
 
+若只需要公开网页查询，可直接安装已验证的 GitHub 源码版本。Windows 需要 Edge，其他系统需要 Chrome。源码安装不包含 Windows 原生辅助程序的编译产物。
+
 ~~~sh
-node cli.mjs --public-page https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1
+npm install --ignore-scripts https://codeload.github.com/WnagoiYy/paper-local-mcp/tar.gz/873cec808f74b4748449ec1716b4305a33838c18
+node node_modules/paper-local-mcp/cli.mjs --public-page https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1
 ~~~
 
 读取图片填充时，get_fill_image 会按需请求 Paper 属性面板显示的公开图片链接。这项功能需要网络。它不传登录凭据，也不跟随跳转。stdio 的 connection_status 通过 assetRequests 单独统计本次服务进程的素材请求，不包含桌面会话和 Paper 客户端自己的流量。

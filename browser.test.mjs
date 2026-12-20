@@ -212,6 +212,24 @@ test(
       await assert.rejects(call('get_children', args), /unambiguous/)
       await page.evaluate(() => document.querySelector('section').remove())
       await assert.rejects(call('get_children', args), /unambiguous/)
+      await page.evaluate(() =>
+        document
+          .getElementById('root')
+          .insertAdjacentHTML(
+            'beforeend',
+            '<section data-node-id="card"><div data-node-id="item.b@a%[0]" data-text-color-fill>Sky&nbsp;blue</div><div data-node-id="other">Sky blue</div></section>',
+          ),
+      )
+      const textArgs = { fileId: 'test', nodeId: 'card', textValue: 'sky*b*e' }
+      const textHits = await call('find_nodes', textArgs)
+      assert.equal(textHits.total, 1)
+      assert.equal(textHits.nodes[0].id, 'item.b@a%[0]')
+      assert.equal(
+        (await call('get_node_info', { ...args, nodeIds: ['item.b@a%[0]'] })).nodes[0].textContent,
+        'Sky blue',
+      )
+      assert.equal((await call('find_nodes', { ...textArgs, textValue: 'Sky blue*blue' })).total, 0)
+      await page.evaluate(() => document.querySelector('section').remove())
       await select('#other')
       await assert.rejects(call('get_selection'), /visible canvas/)
       await select()
