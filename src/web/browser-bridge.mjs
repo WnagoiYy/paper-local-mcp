@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
 import { parseBody } from '../design/text-update.mjs'
 import { renderedJSX } from './rendered-jsx.mjs'
+import { registerPublicRaster } from './public-raster.mjs'
 
 export function makeBridge() {
   let listener,
@@ -146,6 +147,7 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   const id = z.string().regex(/^[\w-]{1,128}$/)
   const nodeId = z.string().regex(/^[\w.@%\[\]-]{1,256}$/)
   const scope = { fileId: id, pageId: id.optional() }
+  if (reader) registerPublicRaster(server, reader, scope)
   const targeted = { ...scope, nodeIds: z.array(nodeId).min(1).max(20) }
   for (const method of ['get_jsx', 'export_jsx']) {
     const react = method === 'export_jsx'

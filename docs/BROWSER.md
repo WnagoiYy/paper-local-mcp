@@ -17,7 +17,28 @@
 }
 ~~~
 
-这个入口仅注册下方八个读取工具。只接受包含文件和页面 ID 的链接，不带选区、查询参数或片段。不会申请权限或打开登录页供用户操作。首次加载依赖网络，当前画布以外的图层可能未渲染。
+这个入口注册 11 个查询和导出工具。只接受包含文件和页面 ID 的链接，不带选区、查询参数或片段。不会申请权限或打开登录页供用户操作。首次加载依赖网络，当前画布以外的图层可能未渲染。
+
+### 按节点截图和导出
+
+以下三个工具仅在 `--public-page` 模式下提供。先从 get_basic_info 或 find_nodes 取 fileId 和实际节点 ID。
+
+- `get_screenshot` 接收 fileId、nodeId，返回 PNG。scale 为 0.5 到 2，默认 1。可传 region 指定节点内的 x、y、width、height，按原始尺寸计算。
+- `export` 接收 fileId 和 nodes。每个节点可选 png、jpg、webp、avif 或 pdf。scale 支持倍数 `2x`、宽度 `300w`、高度 `200h` 或短边 `100p`。
+- `export_combined_pdf` 接收 fileId 和 nodeIds，按传入顺序生成多页 PDF。每页是位图，按 96 CSS 像素对应 72 点换算页面尺寸。
+
+~~~json
+{
+  "fileId": "01M9XS72MBY0PWN3VYW0WG7GQT",
+  "nodes": {
+    "d143": [{"format": "png", "scale": "2x"}, {"format": "webp", "scale": "200w"}]
+  }
+}
+~~~
+
+文件默认保存到用户目录下的 `.paper-local-mcp/exports`，也可用 PAPER_EXPORT_DIR 指定目录。每次生成独立文件，返回 files 中的绝对路径。一次最多 12 个输出规格或 PDF 页面，每张最多 1200 万像素。仅截图不会写文件。
+
+截图时，独立浏览器临时隐藏画布其他内容，去除目标根层的旋转和画布缩放，再分块渲染。无法保留依赖相邻图层的混合效果或父层裁剪。动画和延迟加载的背景可能影响拼接。若截图前后的文字、图层或部分计算样式发生变化，服务会拒绝本次结果。
 
 在 [shadcn/ui 公开样例](https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1) 上，使用 stdio 客户端查询到 250 个标记节点。用 find_nodes 传 textValue 为 `*library*`，找到 `d143.b.text-0`，再向 get_children 传入父级 `d143.b`，返回了同一节点。页面内容和 ID 可能变化。源码下在 PowerShell 中运行以下命令可联网复测。
 

@@ -63,7 +63,7 @@ Windows 前台模式默认只读。需要改样式时追加 `--allow-styles`，�
 
 当前 server.mjs 不启动 Paper CLI，不调用官方 MCP，不读取或写入剪贴板。历史入口已分离，旧环境变量 PAPER_LOCAL_LEGACY 对本入口无效。既有独立的官方 paper 配置未改动。当前源码的 paper_local 会话应能返回 independent=true、liveTools=0、browserTools=13。
 
-源码新增 [公开页面只读模式](docs/BROWSER.md) 和配对扩展模式。公开页面模式已用真实 Paper 样例验证，支持按节点 ID 查询子层、树摘要、文字和计算样式，并导出 JSX 或 React 组件。结果限于已渲染的节点。v3.1.1 安装包不包含这两个独立入口。
+源码新增 [公开页面只读模式](docs/BROWSER.md) 和配对扩展模式。公开页面模式已用真实 Paper 样例验证，支持按节点 ID 查询子层、树摘要、文字和计算样式，截图并导出图片、多页 PDF、JSX 或 React 组件。结果限于已渲染的节点。v3.1.1 安装包不包含这两个独立入口。
 
 若只需要公开网页查询，可直接安装已验证的 GitHub 源码版本。Windows 需要 Edge，其他系统需要 Chrome。源码安装不包含 Windows 原生辅助程序的编译产物。
 
