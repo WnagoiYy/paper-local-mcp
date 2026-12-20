@@ -78,7 +78,7 @@ const markup = {
   styles: z.enum(['inline', 'tailwind']).optional(),
   expandInstances: z.boolean().optional(),
 }
-const reads = new Map(
+export const reads = new Map(
   Object.entries({
     get_basic_info: {},
     get_node_info: { nodeIds: z.array(idSchema).min(1).max(100) },
@@ -99,7 +99,7 @@ const reads = new Map(
   }).map(([name, shape]) => [name, z.object({ ...target, ...shape }).strict()]),
 )
 
-function rebuild(input) {
+export function rebuild(input) {
   if (JSON.stringify(input).length > 1_000_000) throw Error('Inspect a smaller branch')
   const { fileId: file, pageId: page, inspectionId, finishedAt, rows } = packet.parse(input)
   const samples = [],

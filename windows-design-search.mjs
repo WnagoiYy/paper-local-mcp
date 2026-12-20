@@ -93,14 +93,80 @@ export function windowsSearch({ now, inspect, selection, textInfo }) {
   function clear() {
     batch = undefined
   }
+  function catalog(s) {
+    if (
+      batch &&
+      batch.stamp === s.stamp &&
+      batch.until > now() &&
+      batch.fileId === s.data.fileId &&
+      batch.pageId === s.data.pageId
+    )
+      return batch
+    const items = [],
+      byId = new Map(),
+      parents = new Map(),
+      children = new Map()
+    for (const [position, r] of s.layerRows.entries()) {
+      const id = 'wr1.' + randomUUID()
+      const item = { id, nodeId: id, name: r.name, position, readOnly: true }
+      items.push(item)
+      byId.set(id, item)
+      if (!s.structured) continue
+      const parent = parents.get(r.treeParent)
+      if (parent) {
+        item.parentId = parent.id
+        children.get(parent.id).push(item)
+      }
+      parents.set(r.key, item)
+      children.set(id, [])
+    }
+    batch = {
+      items,
+      byId,
+      children,
+      structured: s.structured,
+      stamp: s.stamp,
+      fileId: s.data.fileId,
+      pageId: s.data.pageId,
+      until: now() + 45000,
+    }
+    return batch
+  }
+  async function tree(a, summary, s, pos) {
+    const roots = s ? [catalog(s).items[pos]] : (await rows(a)).nodes
+    const b = batch
+    if (!b?.structured)
+      fail('Hierarchy unavailable. The visible sidebar has no verified tree structure.')
+    let remaining = 500
+    function visit(item, depth) {
+      if (--remaining < 0) fail('Request fewer roots or a shallower tree')
+      const children = b.children.get(item.id)
+      return {
+        ...item,
+        observedChildCount: children.length,
+        complete: false,
+        ...(depth > 0
+          ? { children: children.map((child) => visit(child, depth - 1)) }
+          : { depthLimited: children.length > 0 }),
+      }
+    }
+    const results = roots.map((r, i) => ({
+      ...visit(r, summary ? (a.depth ?? 3) : 1),
+      requestedNodeId: a.nodeIds[i],
+    }))
+    return {
+      fileId: b.fileId,
+      pageId: b.pageId,
+      complete: false,
+      expiresAt: b.until,
+      scope:
+        'Visible UIA tree edges only. Empty children do not rule out hidden or collapsed rows.',
+      ...(summary ? { summaries: results, depth: a.depth ?? 3 } : { parents: results }),
+    }
+  }
   async function rows(a) {
     const b = batch
-    if (
-      !b ||
-      b.fileId !== a.fileId ||
-      now() >= b.until ||
-      !a.nodeIds.every((id) => b.items.has(id))
-    )
+    if (!b || b.fileId !== a.fileId || now() >= b.until || !a.nodeIds.every((id) => b.byId.has(id)))
       fail('Repeat the visible layer search before reading these rows')
     const s = await inspect()
     if (
@@ -116,7 +182,7 @@ export function windowsSearch({ now, inspect, selection, textInfo }) {
       fileId: b.fileId,
       pageId: b.pageId,
       complete: false,
-      nodes: a.nodeIds.map((id) => b.items.get(id)),
+      nodes: a.nodeIds.map((id) => b.byId.get(id)),
     }
   }
   async function find(a) {
@@ -144,14 +210,30 @@ export function windowsSearch({ now, inspect, selection, textInfo }) {
       if (filter) fail('Visible row references do not prove styles')
       const data = await rows({ fileId: a.fileId, nodeIds: [a.nodeId] })
       const row = data.nodes[0]
-      const hit = matchObserved(query, row)
-      return response(
-        a.fileId,
-        data.pageId,
-        hit ? [{ ...row, ...hit }] : [],
-        'Visible row only. Descendants unknown.',
-        { rows: 1, inspected: 0 },
-      )
+      const scope = [row],
+        nodes = []
+      let total = 0
+      for (const item of scope) {
+        scope.push(...(batch.children.get(item.id) ?? []))
+        const hit = matchObserved(query, item)
+        if (!hit) continue
+        total++
+        if (nodes.length < 100) nodes.push({ ...item, ...hit })
+      }
+      return {
+        ...response(
+          a.fileId,
+          data.pageId,
+          nodes,
+          batch.structured
+            ? 'Root and visible tree descendants only.'
+            : 'Visible row only. Descendants unknown.',
+          { rows: scope.length, inspected: 0 },
+        ),
+        total,
+        truncated: total > nodes.length,
+        expiresAt: batch.until,
+      }
     }
     if (filter || a.nodeId) {
       const { s, ref } = await selection(a)
@@ -171,31 +253,30 @@ export function windowsSearch({ now, inspect, selection, textInfo }) {
     if (s.data.fileId !== a.fileId || (a.pageId && a.pageId !== s.data.pageId))
       fail('Wrong file or page')
     if (!s.sidebar) fail('Open the visible page and layer lists')
-    const items = new Map()
+    const items = []
+    const view = catalog(s)
     let total = 0
-    for (const [position, name] of s.data.visibleLayerNames.entries()) {
-      const hit = matchObserved(query, { name })
+    for (const row of view.items) {
+      const hit = matchObserved(query, row)
       if (!hit) continue
       total++
-      if (items.size >= 100) continue
-      const id = 'wr1.' + randomUUID()
-      items.set(id, { id, nodeId: id, name, position, readOnly: true, ...hit })
+      if (items.length >= 100) continue
+      items.push({ ...row, ...hit })
     }
-    batch = { stamp: s.stamp, fileId: a.fileId, pageId: s.data.pageId, items, until: now() + 45000 }
     return {
       ...response(
         a.fileId,
         s.data.pageId,
-        [...items.values()],
+        items,
         'Visible layer names only. No text or style inference.',
         { rows: s.data.visibleLayerNames.length, inspected: 0 },
       ),
       total,
-      truncated: total > items.size,
+      truncated: total > items.length,
       expiresAt: batch.until,
     }
   }
-  return { clear, rows, find }
+  return { clear, rows, find, catalog, tree }
 }
 export function findSchema(fileId, pageId) {
   return {

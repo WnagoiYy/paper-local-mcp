@@ -25,12 +25,24 @@ args = ["C:/projects/paper-local-mcp/windows-design-server.mjs"]
 
 | 启动参数 | 可用工具 |
 |---|---|
-| 默认 | get_basic_info、get_selection、get_node_info、get_computed_styles、find_nodes、get_jsx、export_jsx |
+| 默认 | get_basic_info、get_selection、get_node_info、get_computed_styles、find_nodes、get_children、get_tree_summary、get_jsx、export_jsx、desktop_import |
 | 追加 --allow-styles | 增加 update_styles，可修改选区尺寸、透明度、纯色填充、字号、行高、圆角和 Flex 间距 |
 | 追加 --read-text | 可读全选的单行纯文字，不注册文字修改工具 |
 | 追加 --windows-text | 支持读取全选的单行纯文字，并注册 set_text_content |
 
 两个文字参数只选一个，都需要编译 windows-text。样式写入单独启用。启动不会读取窗口。服务不会切换窗口或自动选择图层。调用期间 Paper 需在前台且焦点在目标设计内。客户端抢焦点会导致核验失败。默认的 server.mjs 和其他 MCP 配置不受影响。
+
+## 读取层级
+
+get_basic_info 和 get_selection 返回 visibleLayers，最多显示 100 行。wr1 引用仅可读取，45 秒后过期。hierarchySource 为 UIA TreeItem 时，get_children 返回可见的直接子层，get_tree_summary 的 depth 可传 0 到 10。空列表不保证图层没有折叠内容。find_nodes 可传 wr1 引用限制搜索范围。
+
+若 hierarchySource 为 unknown，Windows 只提供了平面列表。此时用[桌面检查记录](DESKTOP.md#在普通-mcp-客户端查询和准备修改)查询层级。
+
+1. 用桌面适配器完成 inspect_subtree，取出 inspectionPacket。保持同一页、可见图层和展开状态。
+2. 在 Windows 服务调用 desktop_import，传入 packet。成功后取得 fileId、inspectionId 和 rootNodeId。
+3. 将前两项和 nodeIds 数组传给 get_children 或 get_tree_summary。多层导出用 get_jsx 或 export_jsx，传单个 nodeId。使用检查记录原有的 ui1 引用。get_basic_info、get_node_info、get_computed_styles、find_nodes 也接受 inspectionId。
+
+每次读取都重新核对当前文件、页面、可见图层的名称、类型和顺序。visibleLayoutMatched 仅表示列表一致。层级、正文和样式来自历史检查，不代表当前内容。导入不会产生写入权限。新记录替换上一份。
 
 ## 选区导出
 
@@ -40,7 +52,7 @@ args = ["C:/projects/paper-local-mcp/windows-design-server.mjs"]
 
 ## 查找节点
 
-find_nodes 的 namePattern 用 * 匹配可见图层名。结果最多返回 100 行，wr1 引用只供 get_node_info 批量查看。filters 对当前选区的可见属性做联合匹配，返回的 wd1 引用可交给 update_styles。用 textEditor 全选后，textValue 可查已核对的正文。三类结果都不代表全文件搜索，名称不能代替正文。
+find_nodes 的 namePattern 用 * 匹配可见图层名。结果最多返回 100 行，wr1 引用可供 get_node_info 批量查看。filters 对当前选区的可见属性做联合匹配，返回的 wd1 引用可交给 update_styles。用 textEditor 全选后，textValue 可查已核对的正文。三类结果都不代表全文件搜索，名称不能代替正文。
 
 ## 样式
 

@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-internal record Row(string Role, string Name, string? Value, bool Writable, string Key, bool Selected);
+internal record Row(string Role, string Name, string? Value, bool Writable, string Key, bool Selected,
+    string? TreeParent = null, string? TreeRoot = null);
 
 // Resolve semantic fields a second time inside the native process.
 // Neither arbitrary UIA selectors nor caller-provided indexes are accepted.

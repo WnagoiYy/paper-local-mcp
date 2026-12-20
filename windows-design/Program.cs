@@ -54,40 +54,51 @@ internal static class Program
             .Cast<AutomationElement>().Single(e => !e.Current.IsOffscreen);
         var rows = new List<Row>();
         var targets = new Dictionary<string, AutomationElement>();
-        var cache = new CacheRequest();
+        var cache = new CacheRequest { TreeScope = TreeScope.Subtree, TreeFilter = Automation.ControlViewCondition };
         foreach (var property in new[]{AutomationElement.NameProperty,AutomationElement.ControlTypeProperty,
             AutomationElement.IsOffscreenProperty,AutomationElement.IsEnabledProperty,
             AutomationElement.IsPasswordProperty,AutomationElement.RuntimeIdProperty,
             SelectionItemPattern.IsSelectedProperty,ValuePattern.ValueProperty,ValuePattern.IsReadOnlyProperty})
             cache.Add(property);
-        AutomationElementCollection controls;
-        using (cache.Activate())
-            controls = root.FindAll(TreeScope.Descendants, Automation.ControlViewCondition);
-        Check(controls.Count is > 0 and <= 8192);
-        foreach (AutomationElement e in controls)
+        // Walk one cached snapshot. Never infer hierarchy from label order or indentation.
+        int count = 0;
+        void Visit(AutomationElement e, string? tree, string? parent, int depth)
         {
+            Check(++count <= 8192 && depth <= 128);
             var c = e.Cached;
             Check(!c.IsPassword && c.ControlType != ControlType.Document);
-            if (c.IsOffscreen) continue;
             var role = c.ControlType.ProgrammaticName.Split('.').Last();
-            var name = c.Name;
-            string? value = null;
-            bool writable = false;
-            if (role == "Edit" && rows.LastOrDefault() is { Role: "Text", Name: "X" or "Y" }
-                && e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) is string coordinate
-                && Regex.IsMatch(coordinate, @"\A-?[0-9]{1,8}(?:\.[0-9]{1,8})?\z"))
-                value = coordinate;
-            if (role == "ComboBox" && e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) is string raw &&
-                Regex.IsMatch(raw, @"\A(?:[0-9a-fA-F]{6}|-?[0-9]{1,8}(?:\.[0-9]{1,8})?%?|Fit|Fill|Mixed|－)\z"))
-            {
-                value = raw;
-                writable = c.IsEnabled && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false;
-            }
             var runtime = (int[])e.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty);
-            if (role == "ComboBox") targets.Add(string.Join(".", runtime), e);
-            rows.Add(new(role, name, value, writable, string.Join(".", runtime),
-                e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true) is true));
+            var key = string.Join(".", runtime);
+            if (role == "Tree") { tree = key; parent = null; }
+            if (!c.IsOffscreen)
+            {
+                var name = c.Name;
+                string? value = null;
+                bool writable = false;
+                if (role == "Edit" && rows.LastOrDefault() is { Role: "Text", Name: "X" or "Y" }
+                    && e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) is string coordinate
+                    && Regex.IsMatch(coordinate, @"\A-?[0-9]{1,8}(?:\.[0-9]{1,8})?\z"))
+                    value = coordinate;
+                if (role == "ComboBox" && e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) is string raw &&
+                    Regex.IsMatch(raw, @"\A(?:[0-9a-fA-F]{6}|-?[0-9]{1,8}(?:\.[0-9]{1,8})?%?|Fit|Fill|Mixed|－)\z"))
+                {
+                    value = raw;
+                    writable = c.IsEnabled && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false;
+                }
+                if (role == "ComboBox") targets.Add(key, e);
+                rows.Add(new(role, name, value, writable, key,
+                    e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true) is true,
+                    role == "TreeItem" ? parent : null, role == "TreeItem" ? tree : null));
+            }
+            // Keep hidden ancestors in the path so their children cannot be promoted.
+            if (role == "TreeItem") parent = key;
+            if (e.CachedChildren is { } children)
+                foreach (AutomationElement child in children) Visit(child, tree, parent, depth + 1);
         }
+        var snapshot = root.GetUpdatedCache(cache);
+        foreach (AutomationElement child in snapshot.CachedChildren) Visit(child, null, null, 1);
+        Check(rows.Count > 0);
         var session = Stamp(new { hwnd = handle.ToInt64(), pid, start = process.StartTime.ToFileTimeUtc(), doc = Key(doc), root = Key(root) });
         var view = new View(session, route.Groups[1].Value, route.Groups[2].Value,
             route.Groups[3].Success ? route.Groups[3].Value : null, doc.Current.Name, Key(focus), rows,

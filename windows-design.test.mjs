@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { designServer } from './windows-design.mjs'
 import { windowsText } from './windows-text.mjs'
+import { nodeId as desktopId } from './node-id.mjs'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { transformSync } from '@babel/core'
@@ -187,10 +188,13 @@ test(
         'get_node_info',
         'get_computed_styles',
         'find_nodes',
+        'get_children',
+        'get_tree_summary',
         'get_jsx',
         'export_jsx',
         ...(text ? ['set_text_content'] : []),
         ...(write ? ['update_styles'] : []),
+        'desktop_import',
       ])
       await client.close()
     }
@@ -280,6 +284,7 @@ function extra(role, name, value = null, selected = false) {
 test('duplicate labels have separate read-only references. No name-to-text or style inference', async (t) => {
   const { c, state, sent, expire } = await open(t)
   state.view.rows.splice(5, 0, extra('Text', 'Aa'), extra('Text', 'Card'), extra('Text', 'Cart'))
+  state.stamp = 'B'.repeat(64)
   const result = await c('find_nodes', { fileId, pageId: 'p', namePattern: 'ca*d' })
   assert.equal(result.complete, false)
   assert.equal(result.total, 2)
@@ -559,4 +564,165 @@ test('ordinary selection never treats a layer name as the missing text body', as
   assert.equal((await c('get_jsx', a)).missingText.length, 1)
   await assert.rejects(c('export_jsx', a), /complete body/)
   await assert.rejects(c('get_jsx', { ...a, includeRootPositioning: true }), /position unavailable/)
+})
+function putTree(state) {
+  const tree = extra('Tree', 'Layers')
+  const node = (name, parent = null, selected = false) => ({
+    ...extra('TreeItem', name, null, selected),
+    treeRoot: tree.key,
+    treeParent: parent?.key ?? null,
+  })
+  const root = node('Container', null, true),
+    first = node('Title', root),
+    nested = node('Text', first),
+    second = node('Title', root),
+    other = node('Other'),
+    orphan = node('Hidden parent', { key: 'not-visible' })
+  state.view.rows.splice(
+    4,
+    1,
+    tree,
+    root,
+    extra('Text', 'Container'),
+    first,
+    nested,
+    second,
+    other,
+    orphan,
+  )
+  state.stamp = 'B'.repeat(64)
+  return { tree, root, first, nested, second, other, orphan }
+}
+test('explicit tree items support read-only child references, scoped search and depth limits', async (t) => {
+  const { c, state, sent } = await open(t)
+  const { tree } = putTree(state)
+  const info = await c('get_selection', { fileId })
+  assert.equal(info.hierarchySource, 'UIA TreeItem')
+  const [root, first, nested, second] = info.visibleLayers
+  assert.equal(info.visibleLayers.length, 6)
+  const { parents } = await c('get_children', { fileId, nodeIds: info.nodeIds })
+  assert.deepEqual(
+    parents[0].children.map((r) => r.id),
+    [first.id, second.id],
+  )
+  assert.equal(parents[0].requestedNodeId, info.nodeIds[0])
+  assert.equal(parents[0].children[0].observedChildCount, 1)
+  const args = { fileId, nodeIds: [root.id, first.id] }
+  const { summaries } = await c('get_tree_summary', { ...args, depth: 1 })
+  assert.equal(summaries[0].children[0].depthLimited, true)
+  assert.equal(summaries[1].children[0].nodeId, nested.id)
+  const full = await c('get_tree_summary', args)
+  assert.equal(full.summaries[0].children[0].children[0].id, nested.id)
+  assert.equal(full.complete, false)
+  assert.equal(JSON.stringify(full).includes(tree.key), false)
+  assert.equal((await c('find_nodes', { fileId, nodeId: root.id, namePattern: 'T*' })).total, 3)
+  assert.equal(
+    (await c('find_nodes', { fileId, nodeId: root.id, namePattern: 'Hidden*' })).total,
+    0,
+  )
+  assert.equal((await c('find_nodes', { fileId, namePattern: 'Container' })).nodes[0].id, root.id)
+  assert.equal(
+    (await c('get_node_info', { fileId, nodeIds: [nested.id] })).nodes[0].parentId,
+    first.id,
+  )
+  await assert.rejects(c('get_tree_summary', { ...args, depth: 11 }))
+  await assert.rejects(
+    c('update_styles', { fileId, updates: [{ nodeIds: [first.id], styles: { width: 222 } }] }),
+  )
+  state.stamp = 'C'.repeat(64)
+  await assert.rejects(c('get_children', args))
+  assert.deepEqual(sent, [])
+})
+test('flat labels, duplicate tree identifiers, expired references and multiple trees never imply direct children', async (t) => {
+  for (const kind of ['flat', 'duplicate', 'multi', 'expired']) {
+    const { c, state, expire } = await open(t)
+    if (kind !== 'flat') {
+      const nodes = putTree(state)
+      if (kind === 'duplicate') nodes.second.key = nodes.first.key
+      if (kind === 'multi') state.view.rows.splice(5, 0, extra('Tree', 'Other'))
+    }
+    const info = await c('get_basic_info', { fileId })
+    if (kind === 'expired') expire()
+    const args = { fileId, nodeIds: [info.visibleLayers[0].id] }
+    await assert.rejects(c('get_children', args))
+    await assert.rejects(c('get_tree_summary', args))
+  }
+})
+test('flat Paper sidebar can use a reviewed hierarchy only while file, page and every visible label match', async (t) => {
+  const { c, state, sent } = await open(t)
+  const layout = {
+    file: fileId,
+    page: 'p',
+    layers: [
+      { name: 'Card', type: 'unknown' },
+      { name: 'Caption', type: 'text' },
+      { name: 'Other', type: 'unknown' },
+    ],
+  }
+  state.view.rows.splice(
+    5,
+    0,
+    extra('Text', 'Aa'),
+    extra('Text', 'Caption'),
+    extra('Text', 'Other'),
+  )
+  const root = desktopId(layout, 0, 'card'),
+    child = desktopId(layout, 1, 'text')
+  const inspectionId = crypto.randomUUID()
+  const packet = {
+    version: 1,
+    fileId,
+    pageId: 'p',
+    inspectionId,
+    finishedAt: 100,
+    rows: [
+      {
+        id: root,
+        name: 'Card',
+        at: 80,
+        kind: 'unknown',
+        props: { width: '128', height: '48', gap: '8' },
+      },
+      {
+        id: child,
+        parentId: root,
+        name: 'Caption',
+        at: 90,
+        kind: 'text',
+        text: '真实正文',
+        props: { fontSize: '18', lineHeight: '27', fill: '123456' },
+      },
+    ],
+  }
+  const imported = await c('desktop_import', { packet })
+  assert.equal(imported.visibleLayoutMatched, true)
+  const args = { fileId, inspectionId, nodeIds: [root] }
+  const result = await c('get_children', args)
+  assert.equal(result.parents[0].children[0].id, child)
+  assert.equal(result.historical, true)
+  assert.equal(result.complete, false)
+  assert.equal((await c('get_tree_summary', args)).historical, true)
+  const found = await c('find_nodes', { fileId, inspectionId, textValue: '真实*' })
+  assert.equal(found.nodes[0].id, child)
+  for (const name of ['get_jsx', 'export_jsx']) {
+    const r = await c(name, { fileId, inspectionId, nodeId: root })
+    assert.match(r.code ?? r.jsx, /真实正文/)
+    assert.equal(r.count, 2)
+    assert.equal(r.historical, true)
+  }
+  await assert.rejects(c('get_children', { fileId, nodeIds: [root] }))
+  await assert.rejects(
+    c('update_styles', {
+      fileId,
+      inspectionId,
+      updates: [{ nodeIds: [root], styles: { width: 100 } }],
+    }),
+  )
+  state.view.rows[7].name = 'Reordered'
+  await assert.rejects(c('get_children', args), /layout/)
+  await assert.rejects(c('desktop_import', { packet }), /layout/)
+  state.view.rows[7].name = 'Other'
+  state.view.page = 'other'
+  await assert.rejects(c('get_tree_summary', args), /layout/)
+  assert.deepEqual(sent, [])
 })

@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
 import { observedJSX } from './observed-markup.mjs'
 import { exportNodeModule } from './node-module.mjs'
+import { reads as historyReads, rebuild } from './desktop-snapshots.mjs'
+import { nodeId as desktopId } from './node-id.mjs'
 import { styles, stylePlan, applyStyles } from './windows-design-styles.mjs'
 import {
   inspectorExtras,
@@ -38,6 +40,8 @@ const packet = z.object({
           value: z.string().nullable(),
           writable: z.boolean(),
           selected: z.boolean().optional(),
+          treeParent: z.string().min(1).nullish(),
+          treeRoot: z.string().min(1).nullish(),
         }),
       )
       .min(1)
@@ -66,11 +70,27 @@ function surface(result) {
   const groups = section.flatMap((r, i) => (r.role === 'Group' ? [i] : []))
   const labels = (list) => list.filter((r) => r.role === 'Text').map((r) => r.name)
   const pages = groups.length >= 2 ? labels(section.slice(groups[0] + 1, groups[1])) : []
-  const layerRows =
-    groups.length >= 2
-      ? section.slice(groups[1] + 1).filter((r) => r.role === 'Text' && r.name !== 'Aa')
-      : []
+  const layerSection = groups.length >= 2 ? section.slice(groups[1] + 1) : []
+  const treeRows = layerSection.filter((r) => r.role === 'TreeItem')
+  const treeRoots = layerSection.filter((r) => r.role === 'Tree')
+  const structured =
+    treeRows.length > 0 &&
+    treeRoots.length === 1 &&
+    treeRows.every((r) => r.treeRoot === treeRoots[0].key && !!r.name) &&
+    new Set(treeRows.map((r) => r.key)).size === treeRows.length
+  const layerRows = structured
+    ? treeRows
+    : layerSection.filter((r) => r.role === 'Text' && r.name !== 'Aa')
   const layers = layerRows.map((r) => r.name)
+  const positions = new Map(layerSection.map((r, i) => [r, i]))
+  const layout = {
+    file,
+    page,
+    layers: layerRows.map((r) => ({
+      name: r.name,
+      type: layerSection[positions.get(r) - 1]?.name === 'Aa' ? 'text' : 'unknown',
+    })),
+  }
   const selected = layerRows.filter((r) => r.selected)
   if (end >= 0) Object.assign(props, inspectorExtras(rows.slice(end + 1), fields))
   const eligible = !!(
@@ -80,6 +100,7 @@ function surface(result) {
     pages.length &&
     layers.length &&
     selected.length <= 1 &&
+    (!treeRows.length || structured) &&
     !rows.some(
       (r) =>
         ['Menu', 'MenuItem', 'Window'].includes(r.role) ||
@@ -90,11 +111,14 @@ function surface(result) {
   return {
     stamp,
     view,
+    layout,
     fields,
     eligible,
     rows,
     focus: view.focus,
     sidebar: groups.length >= 2,
+    layerRows,
+    structured,
     selectedName: selected.length === 1 ? selected[0].name : undefined,
     identity: JSON.stringify([
       session,
@@ -124,6 +148,7 @@ export function designServer(
   const server = new McpServer({ name: 'paper-windows-design', version: '0.1.0' })
   let ticket,
     textTicket,
+    imported,
     busy = false
   const textId = z.string().regex(/^wt1\.[0-9a-f-]{36}$/)
   async function textCall(name, a, id) {
@@ -138,10 +163,52 @@ export function designServer(
     return data
   }
   function tool(name, description, inputSchema, fn) {
+    const historical = historyReads.get(name)
+    if (historical) {
+      description +=
+        ' For historical desktop_import reads pass inspectionId and the original ui1 references. Foreground row layout must still match.'
+      const combined = { ...inputSchema }
+      for (const [key, type] of Object.entries(historical.shape)) {
+        if (key === 'nodeIds' || key === 'nodeId') combined[key] = z.union([inputSchema[key], type])
+        else if (!(key in combined)) combined[key] = type
+      }
+      inputSchema = combined
+    }
     server.registerTool(name, { description, inputSchema }, async (args) => {
       check(!busy, 'Wait for the pending inspection')
       busy = true
       try {
+        if (args.inspectionId !== undefined && historical) {
+          const request = historical.parse(args)
+          check(
+            imported &&
+              imported.summary.inspectionId === request.inspectionId &&
+              imported.summary.fileId === request.fileId &&
+              (!request.pageId || request.pageId === imported.summary.pageId),
+            'No matching inspection',
+          )
+          await verifyLayout(imported)
+          const result =
+            name === 'get_basic_info' ? imported.summary : imported.history.query(name, request)
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  ...result,
+                  source: imported.summary.source,
+                  historical: true,
+                  complete: false,
+                  visibleLayoutMatched: true,
+                }),
+              },
+            ],
+          }
+        }
+        check(
+          ![args.nodeId, ...(args.nodeIds ?? [])].some((id) => id?.startsWith('ui1.')),
+          'Include inspectionId to read imported rows',
+        )
         return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }
       } finally {
         busy = false
@@ -149,6 +216,19 @@ export function designServer(
     })
   }
   const inspect = async () => surface(await send({ op: 'inspect' }))
+  async function verifyLayout(snapshot) {
+    const { layout, sidebar } = await inspect()
+    const { summary, samples } = snapshot
+    const [, anchor, pos] = summary.rootNodeId.split('.')
+    check(
+      sidebar &&
+        summary.fileId === layout.file &&
+        summary.pageId === layout.page &&
+        desktopId(layout, Number(pos), anchor) === summary.rootNodeId &&
+        samples.every((sample, i) => layout.layers[Number(pos) + i]?.name === sample.row.name),
+      'Visible file, page or layer layout differs from the inspection. Reopen the same branch.',
+    )
+  }
   async function textObservation(file, id) {
     check(
       textAdapter && id && id === textTicket,
@@ -250,8 +330,13 @@ export function designServer(
         if (name === 'get_selection' && s.eligible) {
           ticket = issue(s)
         }
+        const catalog = search.catalog(s)
         return {
           ...s.data,
+          visibleLayers: catalog.items.slice(0, 100),
+          visibleLayersTruncated: catalog.items.length > 100,
+          hierarchySource: s.structured ? 'UIA TreeItem' : 'unknown',
+          rowReferencesExpireAt: catalog.until,
           nodeIds: ticket ? [ticket.id] : [],
           writable,
           expiresAt: ticket?.deadline,
@@ -309,6 +394,31 @@ export function designServer(
     findSchema(fileId, pageId),
     search.find,
   )
+  for (const method of ['get_children', 'get_tree_summary']) {
+    const summary = method === 'get_tree_summary'
+    tool(
+      method,
+      (summary ? 'Summarize visible layer trees' : 'Read visible direct children') +
+        ' from explicit UI Automation tree items only. Use wr1 references from get_basic_info or find_nodes, or a single wd1 selection with a uniquely selected tree item. A flat sidebar cannot prove hierarchy. Hidden and collapsed rows are omitted.',
+      {
+        fileId,
+        nodeIds: z.union([rowIds.max(summary ? 20 : 50), nodeIds]),
+        ...(summary && { depth: z.number().int().min(0).max(10).optional() }),
+      },
+      async (a) => {
+        if (a.nodeIds[0].startsWith('wd1.')) {
+          const { s } = await current(a)
+          const pos = s.layerRows.findIndex((r) => r.selected)
+          check(
+            s.structured && pos >= 0,
+            'Selected tree item unavailable. Inspect visibleLayers first.',
+          )
+          return search.tree(a, summary, s, pos)
+        }
+        return search.tree(a, summary)
+      },
+    )
+  }
   const designId = nodeIds.element
   for (const name of ['get_jsx', 'export_jsx']) {
     const react = name === 'export_jsx'
@@ -426,5 +536,16 @@ export function designServer(
         })
       },
     )
+  tool(
+    'desktop_import',
+    'Load an inspectionPacket from the desktop adapter after matching its visible row layout against the foreground file. Historical read-only data. Does not grant permission to write.',
+    { packet: z.record(z.unknown()) },
+    async ({ packet }) => {
+      const candidate = rebuild(packet)
+      await verifyLayout(candidate)
+      imported = candidate
+      return { ...candidate.summary, visibleLayoutMatched: true }
+    },
+  )
   return server
 }

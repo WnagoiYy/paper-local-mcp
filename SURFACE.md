@@ -4,6 +4,10 @@
 
 ## 已验证
 
+### Windows 图层层级
+
+通过电脑操作宿主恢复最小化的 Welcome to Paper。当前设计的侧栏有 4 个页面和 5 个图层，未暴露 TreeItem。将侧栏控件的角色和标签在内存中送入 Windows 服务，get_basic_info 的图层名称与桌面适配器逐行相同，Page* 查到 PageCount。get_children 在没有树结构时拒绝推断。该次验证未调用 Windows 原生辅助程序，未修改设计。显式树查询、检查记录导入和多层 React 导出仅验证了模拟数据。
+
 ### 组件创建前核对组件库
 
 在 Welcome to Paper 的独立测试页，用 write_jsx_component 预检导出的无参箭头函数 TidePreview，返回两个计划节点。通过 continue_insert 打开 Components，完整列表为 LocalPagination 和 PageCount，两行均有本地引用。切回 Design 后停在 choose_tool，取消并再次观察。原来的文件、页面、15 行图层的名称和类型、画布文字、选区属性和 PageCount 实例均保持一致。未创建 TidePreview。
