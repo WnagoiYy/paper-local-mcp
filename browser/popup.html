@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <title>Paper Local</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      width: 304px;
+      padding: 20px;
+      margin: 0;
+      font: 14px system-ui;
+      color: #19352d;
+    }
+    h1 {
+      margin: 0 0 18px;
+      font-size: 19px;
+    }
+    input,
+    button {
+      width: 100%;
+      border-radius: 7px;
+      padding: 10px;
+      font: inherit;
+    }
+    input {
+      border: 1px solid #9baaa4;
+      margin: 6px 0 12px;
+      font: 15px monospace;
+    }
+    button {
+      border: 0;
+      color: white;
+      background: #195747;
+      cursor: pointer;
+    }
+    output {
+      display: block;
+      margin-top: 10px;
+      overflow-wrap: anywhere;
+    }
+    output:empty {
+      display: none;
+    }
+    button:disabled {
+      opacity: 0.6;
+    }
+  </style>
+  <h1>Paper Local</h1>
+  <form>
+    <label for="pair">一次性配对码</label>
+    <input id="pair" required autocomplete="off" spellcheck="false" maxlength="30" autofocus />
+    <button>连接当前 Paper 页</button>
+  </form>
+  <button id="stop" hidden>断开连接</button>
+  <output role="status"></output>
+  <script src="popup.js" type="module"></script>
+</html>

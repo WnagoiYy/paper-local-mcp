@@ -1,0 +1,123 @@
+using System.Diagnostics;
+using System.IO;
+
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Windows.Automation;
+
+// Standalone Windows host. The wire format has no key, click, coordinate,
+// arbitrary selector, window or process arguments.
+internal record Request(string Op, string? Stamp, string? Field, string? Value, long? Deadline);
+
+internal record View(string Session, string File, string Page, string? Anchor,
+    string Title, string Focus, List<Row> Rows);
+internal static class Program
+{
+    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    static void Check(bool ok) { if (!ok) throw new InvalidOperationException(); }
+    static string Key(AutomationElement e) => string.Join(".", e.GetRuntimeId());
+    static string Stamp(object data) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(data, Json)));
+    static bool Inside(AutomationElement current, AutomationElement root)
+    {
+        for (int i = 0; i < 64 && current != null; i++, current = TreeWalker.RawViewWalker.GetParent(current))
+            if (Automation.Compare(current, root)) return true;
+        return false;
+    }
+    static object Execute(Request request)
+    {
+        Check(request.Op is "inspect" or "set");
+        var handle = GetForegroundWindow();
+        Check(handle != 0);
+        GetWindowThreadProcessId(handle, out uint pid);
+        using var process = Process.GetProcessById(checked((int)pid));
+        var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Paper", "Paper.exe");
+        Check(string.Equals(process.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase));
+        var window = AutomationElement.FromHandle(handle);
+        var focus = AutomationElement.FocusedElement;
+        Check(!focus.Current.IsPassword && Inside(focus, window));
+        var docs = window.FindAll(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document),
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "RootWebArea")));
+        var doc = docs.Cast<AutomationElement>().Single(d => !d.Current.IsOffscreen && Inside(focus, d));
+        string Url() => ((ValuePattern)doc.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
+        var url = Url();
+        var route = Regex.Match(url, @"\Ahttps://app\.paper\.design/file/([0-9A-HJKMNP-TV-Z]{26})/([A-Za-z0-9_-]{1,128})(?:/([A-Za-z0-9_-]{1,128}))?/?(?:[?#]\S*)?\z");
+        Check(route.Success);
+        var root = doc.FindAll(TreeScope.Descendants, new AndCondition(
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "root"),
+            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group)))
+            .Cast<AutomationElement>().Single(e => !e.Current.IsOffscreen);
+        var rows = new List<Row>();
+        var targets = new Dictionary<string, AutomationElement>();
+        var cache = new CacheRequest();
+        foreach (var property in new[]{AutomationElement.NameProperty,AutomationElement.ControlTypeProperty,
+            AutomationElement.IsOffscreenProperty,AutomationElement.IsEnabledProperty,
+            AutomationElement.IsPasswordProperty,AutomationElement.RuntimeIdProperty,
+            SelectionItemPattern.IsSelectedProperty,ValuePattern.ValueProperty,ValuePattern.IsReadOnlyProperty})
+            cache.Add(property);
+        AutomationElementCollection controls;
+        using (cache.Activate())
+            controls = root.FindAll(TreeScope.Descendants, Automation.ControlViewCondition);
+        Check(controls.Count is > 0 and <= 8192);
+        foreach (AutomationElement e in controls)
+        {
+            var c = e.Cached;
+            Check(!c.IsPassword && c.ControlType != ControlType.Document);
+            if (c.IsOffscreen) continue;
+            var role = c.ControlType.ProgrammaticName.Split('.').Last();
+            var name = c.Name;
+            string? value = null;
+            bool writable = false;
+            if (role == "ComboBox" && e.GetCachedPropertyValue(ValuePattern.ValueProperty, true) is string raw &&
+                Regex.IsMatch(raw, @"\A(?:[0-9a-fA-F]{6}|-?[0-9]{1,8}(?:\.[0-9]{1,8})?%?|Fit|Fill|Mixed|－)\z"))
+            {
+                value = raw;
+                writable = c.IsEnabled && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false;
+            }
+            var runtime = (int[])e.GetCachedPropertyValue(AutomationElement.RuntimeIdProperty);
+            if (role == "ComboBox") targets.Add(string.Join(".", runtime), e);
+            rows.Add(new(role, name, value, writable, string.Join(".", runtime),
+                e.GetCachedPropertyValue(SelectionItemPattern.IsSelectedProperty, true) is true));
+        }
+        var session = Stamp(new { hwnd = handle.ToInt64(), pid, start = process.StartTime.ToFileTimeUtc(), doc = Key(doc), root = Key(root) });
+        var view = new View(session, route.Groups[1].Value, route.Groups[2].Value,
+            route.Groups[3].Success ? route.Groups[3].Value : null, doc.Current.Name, Key(focus), rows);
+        var stamp = Stamp(view);
+        void Fresh()
+        {
+            Check(Url() == url && Automation.Compare(focus, AutomationElement.FocusedElement)
+                && GetForegroundWindow() == handle && !process.HasExited);
+        }
+        Fresh();
+        if (request.Op == "inspect") return new { status = "observed", stamp, view };
+        Check(view.Anchor != null && request.Stamp == stamp && request.Field != null && request.Value != null);
+        var before = Inspector.Resolve(rows, request.Field!, request.Value!);
+        var target = targets[before.Key];
+        var writer = (ValuePattern)target.GetCurrentPattern(ValuePattern.Pattern);
+        Check(!target.Current.IsOffscreen && target.Current.IsEnabled && target.Current.Name == before.Name && Key(target) == before.Key
+            && writer.Current.Value == before.Value && Inside(target, root));
+        Fresh();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        Check(request.Deadline > now && request.Deadline <= now + 45000);
+        writer.SetValue(request.Value!);
+        return new { status = "sent" };
+    }
+    static void Main(string[] args)
+    {
+        Console.InputEncoding = new UTF8Encoding(false, true);
+        Console.OutputEncoding = new UTF8Encoding(false);
+        try
+        {
+            Check(args.Length == 0 && Console.IsInputRedirected && Console.IsOutputRedirected);
+            var line = Console.ReadLine();
+            Check(line is { Length: > 0 and < 2048 });
+            Console.WriteLine(JsonSerializer.Serialize(Execute(JsonSerializer.Deserialize<Request>(line!, Json)!), Json));
+        }
+        catch { Console.WriteLine("{\"status\":\"unverified\"}"); }
+    }
+}

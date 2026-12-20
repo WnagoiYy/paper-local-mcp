@@ -1,0 +1,57 @@
+# Windows 前台设计服务
+
+普通 MCP 客户端可单独启动 windows-design-server.mjs。服务通过 .NET 的 Windows UI Automation 按需检查当前 Paper 设计窗口，不需要 Codex 电脑操作宿主、官方 MCP、剪贴板或网络监听。只支持 x64 Windows，目标程序路径为 %ProgramFiles%\Paper\Paper.exe，需使用英文界面。
+
+**实验状态**　已通过 Windows 编译和真实 stdio 工具发现。读写测试使用模拟窗口。真实 Paper 能否提供稳定的控件树、响应属性设置并保存文档，仍需验证。写操作仅用于可丢弃的测试稿。
+
+## 启动
+
+在项目目录安装依赖后，用支持 .NET 8 Windows Desktop 的 SDK 编译。
+
+~~~powershell
+npm run build:windows-design
+npm run build:windows-text
+node --test windows-design.test.mjs windows-text.test.mjs
+~~~
+
+只读配置示例。项目移动后更新文件路径。
+
+~~~toml
+[mcp_servers.paper_design_local]
+command = "node"
+args = ["C:/projects/paper-local-mcp/windows-design-server.mjs"]
+~~~
+
+| 启动参数 | 可用工具 |
+|---|---|
+| 默认 | get_basic_info、get_selection、get_node_info、get_computed_styles、find_nodes |
+| 追加 --allow-styles | 增加 update_styles，可修改选区尺寸、透明度、纯色填充、字号、行高、圆角和 Flex 间距 |
+| 追加 --windows-text | 增加 get_jsx、set_text_content，支持全选的单行纯文字。需要编译 windows-text |
+
+两个参数可同时使用。启动不会读取窗口。服务不会切换窗口或自动选择图层。调用期间 Paper 需在前台且焦点在目标设计内。客户端抢焦点会导致核验失败。默认的 server.mjs 和其他 MCP 配置不受影响。
+
+## 查找节点
+
+find_nodes 的 namePattern 用 * 匹配可见图层名。结果最多返回 100 行，wr1 引用只供 get_node_info 批量查看。filters 对当前选区的可见属性做联合匹配，返回的 wd1 引用可交给 update_styles。用 textEditor 全选后，textValue 可查已核对的正文。三类结果都不代表全文件搜索，名称不能代替正文。
+
+## 样式
+
+1. 在测试稿选中单个普通图层，展开页面、图层列表和 Design 属性面板，关闭菜单和输入框。用 get_selection 取得 fileId 和 nodeIds。没有有效引用时检查面板、焦点和是否混选。
+2. 用同一组 fileId 和 nodeIds 调用 get_node_info 或 get_computed_styles。宽高返回像素值，CSS 透明度为 0 到 1。
+3. 启用样式写入后，可按下例预览。实际调用需换成本次返回的引用。确认后去掉 prepareOnly 再调用。每次仅针对一个选区。一次可传多项样式。所有字段先预检，逐项写入并复读。若中途停止，已修改的字段不会回滚，检查 completed 和 pending。
+
+~~~json
+{
+  "fileId": "<fileId>",
+  "updates": [{"nodeIds": ["<wd1 引用>"], "styles": {"width": 168}}],
+  "prepareOnly": true
+}
+~~~
+
+只接受面板中可核对的可编辑字段。颜色使用 color 或 backgroundColor，允许十六进制、rgb 和 rgba。宽高范围为 1 到 8192 像素，透明度按百分比取整。发送前再次检查进程、窗口、文件、页面、选区地址、焦点和可见控件。重新读取文件信息或选区会使旧引用失效。引用最长有效 45 秒，写入尝试只使用一次。
+
+**风险**　同一地址可能对应多个图层。界面核对无法证明节点身份或完全排除同属性多选。操作可能改变多个对象。verified 只说明回读的属性控件值符合预期，persisted 为 false 表示未确认保存。若 stopped 为 true，先检查画布，不要自动重试。重新选择后再确认结果。
+
+## 文字
+
+进入文字编辑并全选一行纯文字后，用 get_selection 传 textEditor=true。把返回的 wt1 引用交给 get_node_info、get_jsx 或 set_text_content。切换回普通选区会让文字引用失效。具体格式与限制见 [Windows 文字实验](WINDOWS-TEXT.md)。

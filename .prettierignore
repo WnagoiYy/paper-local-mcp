@@ -1,0 +1,11 @@
+node_modules
+exports
+*.sqlite*
+**/bin
+**/obj
+*-legacy.md
+clipboard-check.mjs
+legacy-server.mjs
+compare.mjs
+live*.mjs
+verify-legacy.mjs

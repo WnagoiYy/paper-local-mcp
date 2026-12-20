@@ -1,0 +1,1 @@
+<span layer-name={"12 34 56"} style={{"fontSize":"18px","lineHeight":"24px","color":"#000000","opacity":1,"width":"fit-content","height":"fit-content","whiteSpace":"pre-wrap"}}>{"12\n  34\n56"}</span>
