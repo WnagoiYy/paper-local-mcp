@@ -265,6 +265,7 @@ export function designServer(
     const result = surface(packet)
     if (background || writable) {
       result.canvas = packet.canvas
+      result.cameraBounds = packet.cameraBounds
       result.windowDpi = packet.windowDpi
     }
     check(!requestedFile || result.data.fileId === requestedFile, 'Visible file mismatch')
@@ -395,6 +396,7 @@ export function designServer(
         )
         if (name === 'get_selection' && s.eligible) {
           ticket = issue(s)
+          if (background) ticket.canvasCandidate = canvas.selection(s)
         }
         const catalog = search.catalog(s)
         return {
@@ -411,6 +413,7 @@ export function designServer(
           rowReferencesExpireAt: catalog.until,
           nodeIds: ticket ? [ticket.id] : [],
           ...(ticket && {
+            canvasCandidate: ticket.canvasCandidate,
             nodes: [{ id: ticket.id, nodeId: ticket.id, ...s.selectionInfo, props: s.data.props }],
           }),
           writable,
@@ -498,7 +501,7 @@ export function designServer(
     tool(
       method,
       (summary ? 'Summarize visible layer trees' : 'Read visible direct children') +
-        ' from explicit UI Automation tree items or wc1 canvasRoots in background mode. A flat sidebar cannot prove hierarchy.',
+        ' from explicit UI Automation tree items or wc1 canvasRoots in background mode. A wd1 selection may return a read-only geometry candidate, not a verified binding.',
       {
         fileId,
         nodeIds: z.union([
@@ -512,8 +515,20 @@ export function designServer(
         if (background && a.nodeIds[0].startsWith('wc1.'))
           return canvas.read(await inspect(), a, method)
         if (a.nodeIds[0].startsWith('wd1.')) {
-          const { s } = await current(a)
+          const { s, ref } = await current(a)
           const pos = s.layerRows.findIndex((r) => r.selected)
+          if (background && ref.canvasCandidate && !(s.structured && pos >= 0)) {
+            const candidate = canvas.selection(s)
+            check(
+              candidate?.nodeId === ref.canvasCandidate.nodeId,
+              'Canvas changed. Read get_selection again.',
+            )
+            return {
+              ...canvas.read(s, { ...a, nodeIds: [candidate.nodeId] }, method),
+              selectionId: ref.id,
+              canvasCandidate: candidate,
+            }
+          }
           check(
             s.structured && pos >= 0,
             'Selected tree item unavailable. Inspect visibleLayers first.',

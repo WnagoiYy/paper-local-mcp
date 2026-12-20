@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { matchCanvasRoot } from './canvas-selection.mjs'
 import { z } from 'zod'
 import { matchObserved } from '../design/node-search.mjs'
 import { observedJSX } from '../export/observed-markup.mjs'
@@ -58,7 +59,7 @@ export function canvasTree(now) {
     }
     const scale = canvasScale(s)
     const digest = createHash('sha256')
-      .update(JSON.stringify([s.view.session, pageId, scale, s.canvas]))
+      .update(JSON.stringify([s.view.session, pageId, scale, s.cameraBounds, s.canvas]))
       .digest('hex')
     if (prior && prior.digest === digest && prior.until > now()) return prior
     sessions.delete(fileId)
@@ -264,5 +265,9 @@ export function canvasTree(now) {
       ),
     }
   }
-  return { info, read }
+  function selection(s) {
+    const batch = catalog(s, true)
+    if (batch) return matchCanvasRoot(batch, s.cameraBounds, s.data.props)
+  }
+  return { info, read, selection }
 }

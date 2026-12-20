@@ -24,7 +24,15 @@ MCP 客户端可使用 `node windows-design-server.mjs --background-read`。此�
 
 在真实客户端用 get_selection 读取选中的 PageCount 实例后，可将 nodeIds 传给 get_node_info 和 get_computed_styles。实例标题取自属性面板中 Detach instance 前的标签。若侧栏没有选中标记，只有标题在侧栏中唯一匹配时才补充 name。instanceLabel 不代表组件定义 ID。
 
-面板的 Fit 映射为 fit-content。Flex 方向来自行和列按钮的开关状态，方向不明确时省略。get_jsx 和 export_jsx 可保留这些样式。通过选区引用导出的是单个元素，不会按标签顺序猜测其子节点。要读取画布子树，请使用下面的画布引用。
+面板的 Fit 映射为 fit-content。Flex 方向来自行和列按钮的开关状态，方向不明确时省略。get_jsx 和 export_jsx 可保留这些样式。通过选区引用导出的是单个元素。
+
+### 从选区查找画布子树
+
+后台只读模式下，get_selection 可能返回 `canvasCandidate`。在侧栏没有明确选中树项时，可直接把选区的 `nodeIds` 传给 get_children 或 get_tree_summary。结果会同时标明原来的 selectionId 和候选画布根的引用。用 `canvasCandidate.nodeId` 调用 get_jsx 可导出候选子树的文字和估算布局。
+
+服务根据画布原点、显示缩放、窗口 DPI 和面板 X/Y 查找唯一匹配的根，再核对两个轴的尺寸。对于 Fit 轴，使用 Flex 直接子元素的外沿核对两侧内边距。位置与尺寸允许 1.5 屏幕像素的舍入误差。存在重叠候选、缺少依据或快照变化时不沿用匹配。
+
+**限制**　嵌套元素的坐标可能相对父级，几何匹配仍可能误判。`identityVerified: false` 表示未取得 Paper 内部节点身份。该候选只能读取，不能用来定位写入。
 
 ### 直接读取画布子树
 

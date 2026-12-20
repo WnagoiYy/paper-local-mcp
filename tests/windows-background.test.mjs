@@ -130,6 +130,18 @@ test(
         if (node.props.flexDirection)
           assert.equal(css.styles.flexDirection, node.props.flexDirection)
         if (node.isInstance) assert.ok(node.instanceLabel)
+        if (selection.canvasCandidate && selection.hierarchySource === 'unknown') {
+          const match = selection.canvasCandidate
+          assert.equal(match.identityVerified, false)
+          assert.equal(match.readOnly, true)
+          const [parent] = (await call('get_children', args)).parents
+          const [summary] = (await call('get_tree_summary', { ...args, depth: 2 })).summaries
+          const [direct] = (await call('get_children', { fileId, nodeIds: [match.nodeId] })).parents
+          assert.deepEqual(parent, direct)
+          assert.equal(summary.id, match.nodeId)
+          assert.equal(parent.children.length, match.observedChildCount)
+          console.log('Selection geometry checks', match.checks, 'children', parent.children.length)
+        }
         console.log(
           'Selected inspector fields',
           Object.keys(node.props).length,

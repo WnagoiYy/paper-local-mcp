@@ -26,8 +26,9 @@ internal static class CanvasReader
     }
     // Chromium's control view flattens anonymous groups. Read the raw subtree
     // of the mounted drawing surface only, never the sidebar or web document.
-    public static List<CanvasEntry>? Read(AutomationElement root, bool geometryOnly = false)
+    public static List<CanvasEntry>? Read(AutomationElement root, out ScreenBox? cameraBounds, bool geometryOnly = false)
     {
+        cameraBounds = null;
         var cache = new CacheRequest { TreeScope = TreeScope.Subtree, TreeFilter = Automation.RawViewCondition };
         cache.Add(AutomationElement.ClassNameProperty);
         cache.Add(AutomationElement.BoundingRectangleProperty);
@@ -51,6 +52,9 @@ internal static class CanvasReader
         if (cameras.Count != 1) return null;
         var camera = cameras[0];
         if (camera.Cached.ControlType != ControlType.Group || camera.Cached.IsPassword) return null;
+        var frame = camera.Cached.BoundingRectangle;
+        if (!frame.IsEmpty && frame.Width > 0 && frame.Height > 0)
+            cameraBounds = new ScreenBox(frame.X, frame.Y, frame.Width, frame.Height);
         var entries = new List<CanvasEntry>();
         var budget = 512000;
         bool Visit(AutomationElement node, int? parent, int depth)

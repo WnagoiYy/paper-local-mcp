@@ -22,6 +22,53 @@ function sample(fileId = 'file') {
     ],
   }
 }
+test('selection projection needs a unique visible root, matching position and both dimensions', () => {
+  const tree = canvasTree(() => 0)
+  const s = sample()
+  s.rows = [
+    { role: 'Button', name: '100%' },
+    { role: 'Text', name: '100%' },
+    { role: 'Image' },
+    { role: 'Button', name: 'Share' },
+  ]
+  s.windowDpi = 144
+  s.cameraBounds = { x: 1740, y: 1162 }
+  s.canvas = s.canvas.slice(0, 3)
+  const box = { x: 2299, y: 1031, width: 61, height: 61 }
+  s.canvas[0].screenBounds = box
+  s.canvas[1].screenBounds = { x: 2320, y: 1040, width: 19, height: 43 }
+  s.data.props = {
+    x: '373',
+    y: '-87',
+    width: 'Fit',
+    height: 'Fit',
+    paddingX: '14',
+    paddingY: '6',
+    flexDirection: 'row',
+  }
+  const match = tree.selection(s)
+  assert.equal(match.nodeId, tree.info(s).canvasRoots[0].id)
+  assert.equal(match.identityVerified, false)
+  assert.deepEqual(match.checks, ['position', 'paddingX', 'paddingY'])
+  s.data.props.paddingX = '11'
+  assert.equal(tree.selection(s), undefined)
+  Object.assign(s.data.props, { width: '41', height: '41' })
+  assert.deepEqual(tree.selection(s).checks, ['position', 'width', 'height'])
+  s.canvas.push({ ...row('overlap', null), screenBounds: box })
+  assert.equal(tree.selection(s), undefined)
+  s.canvas.pop()
+  s.canvas[1].screenBounds = box
+  assert.equal(tree.selection(s), undefined)
+  s.canvas[1].screenBounds = null
+  s.cameraBounds.x += 5
+  assert.equal(tree.selection(s), undefined)
+  assert.throws(
+    () => tree.read(s, { fileId: 'file', nodeIds: [match.nodeId] }, 'get_children'),
+    /Unknown/,
+  )
+  s.cameraBounds = undefined
+  assert.equal(tree.selection(s), undefined)
+})
 test('read actual edges, retain duplicate text, scope search to a branch and respect depth', () => {
   const s = sample(),
     tree = canvasTree(() => 0)

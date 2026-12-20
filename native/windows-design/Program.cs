@@ -165,11 +165,11 @@ internal static class Program
         var stamp = Stamp(view);
         if (background)
         {
-            var canvas = CanvasReader.Read(root);
+            var canvas = CanvasReader.Read(root, out var cameraBounds);
             Check(Url() == url && !process.HasExited && PaperWindow(expected) == handle &&
                 Automation.Compare(doc,CurrentDocument()) && !root.Current.IsOffscreen && Inside(root, doc) && Inside(doc, window));
             Check(windowDpi == GetDpiForWindow(handle));
-            return new { status = "observed", stamp, view, canvas, windowDpi };
+            return new { status = "observed", stamp, view, canvas, windowDpi, cameraBounds };
         }
         void Fresh()
         {
@@ -180,7 +180,7 @@ internal static class Program
         if (request.Op == "inspect") return new { status = "observed", stamp, view };
         if (request.Op == "inspectGeometry")
         {
-            var canvas = view.Anchor == null ? null : CanvasReader.Read(root, geometryOnly: true);
+            var canvas = view.Anchor == null ? null : CanvasReader.Read(root, out _, geometryOnly: true);
             Fresh();
             Check(windowDpi == GetDpiForWindow(handle));
             return new { status = "observed", stamp, view, canvas, windowDpi };
