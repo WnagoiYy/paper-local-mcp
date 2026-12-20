@@ -1,4 +1,5 @@
 import { canvasScale } from './canvas-layout.mjs'
+import { matchCanvasRoot } from './canvas-selection.mjs'
 
 function dimensions(s) {
   const { width, height } = s.data.props
@@ -7,15 +8,12 @@ function dimensions(s) {
 }
 
 // A UIA runtime key identifies a rendered element, never a Paper document node.
-export function resizeEvidence(before, after, axis) {
-  const a = dimensions(before)
-  const b = dimensions(after)
+function compareFrames(before, after) {
   const scale = canvasScale(before)
   const next = canvasScale(after)
   const left = before.canvas
   const right = after.canvas
-  if (!a || !b || !scale || !next || !left?.length || !right?.length)
-    return { observation: 'unavailable' }
+  if (!scale || !next || !left?.length || !right?.length) return { observation: 'unavailable' }
   if (scale.windowDpi !== next.windowDpi || scale.zoomPercent !== next.zoomPercent)
     return { observation: 'scale-changed' }
   if (
@@ -24,11 +22,66 @@ export function resizeEvidence(before, after, axis) {
     new Set(left.map((n) => n.key)).size !== left.length ||
     left.some((n, i) => {
       const m = right[i]
-      return !n.key || n.key !== m.key || n.role !== m.role || n.parent !== m.parent
+      return (
+        !n.key ||
+        n.key !== m.key ||
+        n.role !== m.role ||
+        n.parent !== m.parent ||
+        (n.parent !== null && (!Number.isInteger(n.parent) || n.parent < 0 || n.parent >= i))
+      )
     })
   )
     return { observation: 'tree-changed' }
 
+  return { scale, left, right }
+}
+
+function projectedRoot(s, scale) {
+  const nodes = []
+  for (const [index, entry] of s.canvas.entries()) {
+    const node = { ...entry, id: index, parentId: entry.parent, children: [] }
+    nodes.push(node)
+    if (entry.parent !== null) nodes[entry.parent].children.push(node)
+  }
+  return matchCanvasRoot({ nodes, scale }, s.cameraBounds, s.data.props)?.nodeId
+}
+
+export function positionEvidence(before, after, axis) {
+  const frames = compareFrames(before, after)
+  if (frames.observation) return frames
+  const { scale, left, right } = frames
+  if (!before.cameraBounds || !after.cameraBounds) return { observation: 'unavailable' }
+  if (['x', 'y', 'width', 'height'].some((k) => before.cameraBounds[k] !== after.cameraBounds[k]))
+    return { observation: 'camera-changed' }
+  const i = projectedRoot(before, scale)
+  if (i === undefined) return { observation: 'no-unique-root' }
+  const a = left[i].screenBounds,
+    b = right[i].screenBounds
+  if (!b || right[i].offscreen) return { observation: 'unavailable' }
+  const other = axis === 'x' ? 'y' : 'x'
+  const delta = Number(after.data.props[axis]) - Number(before.data.props[axis])
+  const observedDeltaPx = b[axis] - a[axis]
+  const expectedDeltaPx = delta * scale.screenPixelsPerCssPixel
+  const evidence = { expectedDeltaPx, observedDeltaPx, identityVerified: false }
+  if (b[other] !== a[other] || Math.abs(b.width - a.width) > 1 || Math.abs(b.height - a.height) > 1)
+    return { ...evidence, observation: 'other-geometry-changed' }
+  if (!observedDeltaPx) return { ...evidence, observation: 'no-measurable-change' }
+  if (
+    projectedRoot(after, scale) !== i ||
+    observedDeltaPx * delta <= 0 ||
+    Math.abs(observedDeltaPx - expectedDeltaPx) > 1.5
+  )
+    return { ...evidence, observation: 'no-match' }
+  return { ...evidence, observation: 'single-match' }
+}
+
+export function resizeEvidence(before, after, axis) {
+  const a = dimensions(before)
+  const b = dimensions(after)
+  if (!a || !b) return { observation: 'unavailable' }
+  const frames = compareFrames(before, after)
+  if (frames.observation) return frames
+  const { scale, left, right } = frames
   const factor = scale.screenPixelsPerCssPixel
   const tolerance = (size) => 1 + (Math.abs(size) * scale.windowDpi * 0.005) / 96
   const fits = (box, size) =>

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { resizeEvidence } from './canvas-resize.mjs'
+import { resizeEvidence, positionEvidence } from './canvas-resize.mjs'
 import { z } from 'zod'
 import { same, toFields } from '../desktop/batch-styles.mjs'
 import { completePaint } from '../design/paint.mjs'
@@ -121,6 +121,9 @@ export async function applyStyles({ s, ref, plan, send, inspect, now, refreshed 
         observed,
         ...(['width', 'height'].includes(property) && {
           resizeEvidence: resizeEvidence(stage, after, property),
+        }),
+        ...(['x', 'y'].includes(property) && {
+          positionEvidence: positionEvidence(stage, after, property),
         }),
       })
       stage = after

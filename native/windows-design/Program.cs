@@ -205,21 +205,21 @@ internal static class Program
         if (request.Op == "inspect") return new { status = "observed", stamp, view };
         if (request.Op == "inspectGeometry")
         {
-            var canvas = view.Anchor == null ? null : CanvasReader.Read(root, out _, geometryOnly: true);
+            ScreenBox? cameraBounds = null;
+            var canvas = view.Anchor == null ? null : CanvasReader.Read(root, out cameraBounds, geometryOnly: true);
             Fresh();
             Check(windowDpi == GetDpiForWindow(handle));
-            return new { status = "observed", stamp, view, canvas, windowDpi };
+            return new { status = "observed", stamp, view, canvas, windowDpi, cameraBounds };
         }
         Check(view.Anchor != null && request.Stamp == stamp && request.Field != null && request.Value != null);
         var before = Inspector.Resolve(rows, request.Field!, request.Value!);
         var target = targets[before.Key];
-        var writer = (ValuePattern)target.GetCurrentPattern(ValuePattern.Pattern);
-        Check(!target.Current.IsOffscreen && target.Current.IsEnabled && target.Current.Name == before.Name && Key(target) == before.Key
-            && !writer.Current.IsReadOnly && writer.Current.Value == before.Value && Inside(target, root));
-        Fresh();
-        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        Check(request.Deadline > now && request.Deadline <= now + 45000);
-        writer.SetValue(request.Value!);
+        Check(Inside(target, root));
+        InspectorWriter.Set(target, before, request.Value!, request.Deadline, () =>
+        {
+            Check(!target.Current.IsOffscreen);
+            Fresh();
+        });
         return new { status = "sent" };
     }
     static void Main(string[] args)

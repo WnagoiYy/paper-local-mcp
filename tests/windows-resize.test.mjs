@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { resizeEvidence } from '../src/windows/canvas-resize.mjs'
+import { resizeEvidence, positionEvidence } from '../src/windows/canvas-resize.mjs'
 
 function snapshot(height, pixels, count = 1) {
   return {
@@ -20,6 +20,27 @@ function snapshot(height, pixels, count = 1) {
     })),
   }
 }
+test('signed movement evidence rejects camera shifts, ambiguous roots and orthogonal movement', () => {
+  const a = snapshot(100, 50)
+  a.cameraBounds = { x: 200, y: 100 }
+  Object.assign(a.data.props, { x: '0', y: '-20' })
+  Object.assign(a.canvas[0].screenBounds, { x: 200, y: 90 })
+  const b = structuredClone(a)
+  b.data.props.y = '-30'
+  b.canvas[0].screenBounds.y = 85
+  const read = () => positionEvidence(a, b, 'y')
+  assert.equal(read().observation, 'single-match')
+  assert.equal(read().observedDeltaPx, -5)
+  assert.equal(read().identityVerified, false)
+  b.cameraBounds.y -= 5
+  assert.equal(read().observation, 'camera-changed')
+  b.cameraBounds.y += 5
+  b.canvas[0].screenBounds.x++
+  assert.equal(read().observation, 'other-geometry-changed')
+  b.canvas[0].screenBounds.x--
+  for (const s of [a, b]) s.canvas.push({ ...s.canvas[0], key: 'duplicate' })
+  assert.equal(read().observation, 'no-unique-root')
+})
 test('rounded zoom, subpixel change and matching siblings', () => {
   const check = (h, px) => resizeEvidence(snapshot(100, 50, 2), snapshot(h, px, 2), 'height')
   assert.equal(check(101, 50).observation, 'no-measurable-change')

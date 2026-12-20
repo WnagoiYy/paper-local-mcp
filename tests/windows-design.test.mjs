@@ -244,7 +244,9 @@ test('resize compares screen bounds independently of the inspector', async (t) =
       writable: false,
     })),
   )
-  state.canvas = [{ key: 'private', role: 'Group', screenBounds: { width: 128, height: 48 } }]
+  state.canvas = [
+    { key: 'private', role: 'Group', parent: null, screenBounds: { width: 128, height: 48 } },
+  ]
   const result = await update({ width: 129 })
   assert.equal(result.verified, true)
   assert.deepEqual(result.completed[0].resizeEvidence, {
@@ -461,13 +463,39 @@ test('coordinate patches require paired inspector fields and support signed CSS 
     extra('Text', 'Y'),
     Y,
   ]
-  const { update, sent } = await open(t, { inspector, controls: { X, Y } })
+  const { update, sent, state } = await open(t, {
+    inspector,
+    controls: { X, Y },
+    onChange(s, count) {
+      if (count === 1) s.canvas[0].screenBounds.x += 1
+    },
+  })
+  state.view.rows.push(
+    extra('Button', '100%'),
+    extra('Text', '100%'),
+    extra('Image', ''),
+    extra('Button', 'Share'),
+  )
+  state.cameraBounds = { x: 100, y: 100 }
+  state.windowDpi = 96
+  state.canvas = [
+    {
+      key: 'box',
+      role: 'Group',
+      parent: null,
+      screenBounds: { x: 473, y: 13, width: 128, height: 48 },
+    },
+  ]
   await assert.rejects(update({ left: 100001 }))
   await assert.rejects(update({ top: '-1%' }))
   assert.equal((await update({ left: 374, top: '-88.5px' }, true)).inputSent, false)
   assert.equal(sent.length, 0)
   const result = await update({ left: 374, top: '-88.5px' })
   assert.equal(result.verified, true)
+  assert.deepEqual(
+    result.completed.map((c) => c.positionEvidence.observation),
+    ['single-match', 'no-measurable-change'],
+  )
   assert.deepEqual(
     result.completed.map((c) => c.observed),
     ['374', '-88.5'],
