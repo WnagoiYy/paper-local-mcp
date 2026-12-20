@@ -39,6 +39,31 @@ test(
       const info = await call('get_basic_info', target)
       assert.equal(info.writable, false)
       assert.equal(info.background, true)
+      if (info.canvasRoots?.length) {
+        const nodeIds = info.canvasRoots.slice(0, 10).map((n) => n.nodeId)
+        const { parents } = await call('get_children', { fileId, nodeIds })
+        const { summaries } = await call('get_tree_summary', { fileId, nodeIds, depth: 2 })
+        assert.deepEqual(
+          parents.map((n) => n.children.map((c) => c.id)),
+          summaries.map((n) => n.children.map((c) => c.id)),
+        )
+        for (const parent of parents)
+          for (const child of parent.children) assert.equal(child.parentId, parent.id)
+        const hits = await call('find_nodes', { fileId, textValue: '*' })
+        if (hits.nodes.length) {
+          const [leaf] = hits.nodes
+          const check = await call('get_node_info', { fileId, nodeIds: [leaf.id] })
+          assert.equal(check.nodes[0].textContent, leaf.textContent)
+        }
+        console.log(
+          'Canvas elements',
+          info.canvasNodeCount,
+          'direct children',
+          parents.map((n) => n.children.length),
+          'text fragments',
+          hits.total,
+        )
+      }
       const selection = await call('get_selection', target)
       assert.equal(selection.fileId, fileId)
       assert.equal(selection.pageId, pageId)

@@ -1,6 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { z } from 'zod'
 import { randomUUID } from 'node:crypto'
+import { canvasTree, canvasIds, canvasId } from './canvas-tree.mjs'
 import { observedJSX } from '../export/observed-markup.mjs'
 import { exportNodeModule } from '../export/node-module.mjs'
 import { reads as historyReads, rebuild } from '../desktop/desktop-snapshots.mjs'
@@ -243,10 +244,11 @@ export function designServer(
         }
       },
     )
+  const canvas = canvasTree(now)
   const inspect = async () => {
-    const result = surface(
-      await send({ op: 'inspect', ...(requestedFile && { fileId: requestedFile }) }),
-    )
+    const packet = await send({ op: 'inspect', ...(requestedFile && { fileId: requestedFile }) })
+    const result = surface(packet)
+    if (background) result.canvas = packet.canvas
     check(!requestedFile || result.data.fileId === requestedFile, 'Visible file mismatch')
     return result
   }
@@ -338,7 +340,7 @@ export function designServer(
     tool(
       name,
       (background
-        ? 'Read the active design tab or use fileId from list_resources to inspect another mounted tab without switching focus. Read-only.'
+        ? 'Read the active design tab or pass fileId from list_resources. Use canvasRoots for nested accessibility data and visibleLayers for sidebar labels. Read-only.'
         : 'Read visible pages, layers and inspector in the foreground Paper file. get_selection issues one short-lived local reference when the selection is eligible.') +
         (textAdapter && name === 'get_selection'
           ? ' Pass textEditor:true for one fully selected line of text.'
@@ -370,6 +372,7 @@ export function designServer(
         return {
           ...s.data,
           ...(background && {
+            ...canvas.info(s),
             scope:
               'Read-only visible Paper tab. Layer rows may be incomplete. No keyboard focus required.',
             background: true,
@@ -396,12 +399,19 @@ export function designServer(
         fileId,
         nodeIds:
           name === 'get_node_info'
-            ? z.union([nodeIds, rowIds, ...(textAdapter ? [z.array(textId).length(1)] : [])])
+            ? z.union([
+                nodeIds,
+                rowIds,
+                ...(background ? [canvasIds] : []),
+                ...(textAdapter ? [z.array(textId).length(1)] : []),
+              ])
             : textAdapter
               ? z.union([nodeIds, z.array(textId).length(1)])
               : nodeIds,
       },
       async (a) => {
+        if (background && a.nodeIds[0].startsWith('wc1.'))
+          return canvas.read(await inspect(), a, name)
         if (a.nodeIds[0].startsWith('wt1.')) {
           const data = await textObservation(a.fileId, a.nodeIds[0])
           if (name === 'get_node_info') return data
@@ -431,22 +441,38 @@ export function designServer(
   }
   tool(
     'find_nodes',
-    'Search visible layer names with namePattern, selected inspector styles with filters, or a previously selected text editor line with textValue. Supports * wildcards. Only the current page is observed. wr1 references are read-only. Never infer absence from an incomplete result.',
-    findSchema(fileId, pageId),
-    search.find,
+    background
+      ? 'Search canvas text fragments with textValue and optional wc1 subtree nodeId, or sidebar labels with namePattern. Use * wildcards. Results are partial and read-only.'
+      : 'Search visible layer names with namePattern, selected inspector styles with filters, or a previously selected text editor line with textValue. Supports * wildcards. Only the current page is observed. wr1 references are read-only. Never infer absence from an incomplete result.',
+    {
+      ...findSchema(fileId, pageId),
+      ...(background && {
+        nodeId: z.union([findSchema(fileId, pageId).nodeId, canvasId]).optional(),
+      }),
+    },
+    async (a) =>
+      background && (a.nodeId?.startsWith('wc1.') || (!a.nodeId && a.textValue !== undefined))
+        ? canvas.read(await inspect(), a, 'find_nodes')
+        : search.find(a),
   )
   for (const method of ['get_children', 'get_tree_summary']) {
     const summary = method === 'get_tree_summary'
     tool(
       method,
       (summary ? 'Summarize visible layer trees' : 'Read visible direct children') +
-        ' from explicit UI Automation tree items only. Use wr1 references from get_basic_info or find_nodes, or a single wd1 selection with a uniquely selected tree item. A flat sidebar cannot prove hierarchy. Hidden and collapsed rows are omitted.',
+        ' from explicit UI Automation tree items or wc1 canvasRoots in background mode. A flat sidebar cannot prove hierarchy.',
       {
         fileId,
-        nodeIds: z.union([rowIds.max(summary ? 20 : 50), nodeIds]),
+        nodeIds: z.union([
+          rowIds.max(summary ? 20 : 50),
+          nodeIds,
+          ...(background ? [canvasIds.max(summary ? 20 : 50)] : []),
+        ]),
         ...(summary && { depth: z.number().int().min(0).max(10).optional() }),
       },
       async (a) => {
+        if (background && a.nodeIds[0].startsWith('wc1.'))
+          return canvas.read(await inspect(), a, method)
         if (a.nodeIds[0].startsWith('wd1.')) {
           const { s } = await current(a)
           const pos = s.layerRows.findIndex((r) => r.selected)

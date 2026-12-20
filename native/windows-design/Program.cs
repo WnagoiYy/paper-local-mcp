@@ -156,9 +156,10 @@ internal static class Program
         var stamp = Stamp(view);
         if (background)
         {
+            var canvas = CanvasReader.Read(root);
             Check(Url() == url && !process.HasExited && PaperWindow(expected) == handle &&
                 Automation.Compare(doc,CurrentDocument()) && !root.Current.IsOffscreen && Inside(root, doc) && Inside(doc, window));
-            return new { status = "observed", stamp, view };
+            return new { status = "observed", stamp, view, canvas };
         }
         void Fresh()
         {

@@ -18,7 +18,15 @@ MCP 客户端可使用 `node windows-design-server.mjs --background-read`。此�
 - list_resources 仅列出本机 Paper 窗口已加载的设计标签页，顺序来自客户端。无法查询云端目录或归档。
 - get_basic_info 和 get_selection 默认读取窗口标题唯一匹配的设计文档。传入 list_resources 返回的 fileId 可读取其他已加载文件。只允许一个 Paper 主窗口，文件匹配不唯一时拒绝读取。
 - find_nodes 可用 namePattern 查询当前侧栏。get_node_info 使用同一文件的临时图层引用。窗口、选区或图层变化、跨文件查询或超过 45 秒后需要重新查询。
-- 客户端只有平铺标签时，get_children 和 get_tree_summary 报告层级不可用。侧栏返回零行也无法证明文件为空。
+- 客户端只有平铺标签时，侧栏引用不能用于查询层级。侧栏返回零行也无法证明文件为空。
+
+### 直接读取画布子树
+
+后台只读模式会从 Paper 的 `paper-camera` 容器读取系统辅助功能树。调用 get_basic_info 检查 canvasAvailable，使用 canvasRoots 返回的引用调用 get_children、get_tree_summary 和 get_node_info。find_nodes 支持按 textValue 搜索文字片段，也可用 nodeId 限定子树。文字可能被拆成多段，图片不包含原始文件。首次最多返回 100 个根，单次树查询最多返回 500 个元素。
+
+这些引用只在当前服务内有效。每次查询重新核对文件、页面、窗口会话和整棵画布树。内容或层级发生变化、超过 45 秒后需重新读取。系统分组可能包含布局包装层，不能用作 Paper 内部节点 ID，也不能按顺序与侧栏名称配对。画布引用只读。
+
+在 Windows 版 Paper 0.5.20 的 Welcome to Paper 样例中，实测 8 个画布根、378 个辅助功能元素和 135 个文字片段。get_children 与深度 2 的 get_tree_summary 在第一层返回相同的子项引用。
 
 ## 启动
 
