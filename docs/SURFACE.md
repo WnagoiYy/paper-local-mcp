@@ -32,7 +32,7 @@
 
 ### 本地组件关联
 
-在 Welcome to Paper 的测试页读取完整组件库，确认 PageCount 与文字 7 的直接父子关系，实例没有覆盖。set_component_link 用[先前导出的本地实现](examples/PageCount.export.jsx)与[调用示例](examples/LinkedPagination.jsx)建立会话关联。get_jsx_component 返回 sourceVerified=true。export_jsx_component 保留静态代码和关联信息。开启 reuseLinkedComponents 后，export_jsx 返回[直接引用实现的模块](examples/PageCount.linked.jsx)，sourceVerified、renderVerified、reused 都为 true。
+在 Welcome to Paper 的测试页读取完整组件库，确认 PageCount 与文字 7 的直接父子关系，实例没有覆盖。set_component_link 用[先前导出的本地实现](../examples/PageCount.export.jsx)与[调用示例](../examples/LinkedPagination.jsx)建立会话关联。get_jsx_component 返回 sourceVerified=true。export_jsx_component 保留静态代码和关联信息。开启 reuseLinkedComponents 后，export_jsx 返回[直接引用实现的模块](../examples/PageCount.linked.jsx)，sourceVerified、renderVerified、reused 都为 true。
 
 传 link 为 null 清除后再次导出，sourceLinks 为 null，代码与静态组件导出一致。最终仍为原页面，15 个可见图层，选中 PageCount，位置为 373、-87。没有修改原生组件或写入团队资源。持久化、具名导出、重复引用、别名与内容变更后的回退只在本地测试中验证。
 
@@ -66,7 +66,7 @@
 
 ## 组件读取
 
-在 Components 面板右键 PageCount，菜单中只有 Rename 和 Delete。关闭菜单后，用独立 MCP 读取完整组件列表，再切回 Design 读取子层正文 7。通过选择父级和取消图层改名确认它属于 PageCount。用文件标识和本地组件引用调用 get_jsx_component，读回字号 20、行高 28、圆角 24、间距 8、内边距 6 和 14，背景色 #D8EBBD。[重建的 JSX](examples/PageCount.observed.jsx) 通过两节点预检。未新增实例，未修改原组件。
+在 Components 面板右键 PageCount，菜单中只有 Rename 和 Delete。关闭菜单后，用独立 MCP 读取完整组件列表，再切回 Design 读取子层正文 7。通过选择父级和取消图层改名确认它属于 PageCount。用文件标识和本地组件引用调用 get_jsx_component，读回字号 20、行高 28、圆角 24、间距 8、内边距 6 和 14，背景色 #D8EBBD。[重建的 JSX](../examples/PageCount.observed.jsx) 通过两节点预检。未新增实例，未修改原组件。
 
 ## 按需重选实验
 
@@ -136,7 +136,7 @@ get_children 和深度 1 的 get_tree_summary 均返回了这一条直接父子�
 
 ## 节点导出与截图
 
-在 Design 面板核对 PageCount 与文字子层“7”。按节点生成 [内联模块](examples/PageCount.export.jsx) 和 [Tailwind 模块](examples/PageCount.tailwind.jsx)，两者均通过 React 服务端渲染测试。先打开 Components 读取完整列表再回到 Design，复查父子关系。按本地组件引用得到的默认导出代码与按节点导出的内联代码完全一致。get_jsx_component 的结果保留 layerName，两节点创建预检通过。真实主组件的源码、链接和原始导出方式仍未知。
+在 Design 面板核对 PageCount 与文字子层“7”。按节点生成 [内联模块](../examples/PageCount.export.jsx) 和 [Tailwind 模块](../examples/PageCount.tailwind.jsx)，两者均通过 React 服务端渲染测试。先打开 Components 读取完整列表再回到 Design，复查父子关系。按本地组件引用得到的默认导出代码与按节点导出的内联代码完全一致。get_jsx_component 的结果保留 layerName，两节点创建预检通过。真实主组件的源码、链接和原始导出方式仍未知。
 
 最初 45 秒的时限曾导致导出时缺少已读文字层。将静态导出的记录时限与父子关系的两分钟时限对齐后，文字记录经过约 48 秒仍能生成同一份代码。同一记录在普通 get_node_info 里已列为过期，未延长可写时限。
 
@@ -240,7 +240,7 @@ get_children 和深度 1 的 get_tree_summary 均返回了这一条直接父子�
 | 06:53 · | #FFC572 | 无 |
 | 云海 | #FFC572 | 有 |
 
-关闭桌面 MCP 会话后重连，只传副本引用、fileId 和 readTextStyles，再用 19 步重新核对。三个片段均为 18px 字号、24px 行高。两次生成的 JSX 完全相同。属性树将整句分成三段，并省略片段边缘空格。完整选区保留原有空格。[React 样例](examples/InlineText.jsx) 去掉本地引用和图层名，保留实测正文和样式。
+关闭桌面 MCP 会话后重连，只传副本引用、fileId 和 readTextStyles，再用 19 步重新核对。三个片段均为 18px 字号、24px 行高。两次生成的 JSX 完全相同。属性树将整句分成三段，并省略片段边缘空格。完整选区保留原有空格。[React 样例](../examples/InlineText.jsx) 去掉本地引用和图层名，保留实测正文和样式。
 
 逐步撤销下划线、改色和副本后，Page 3 的 8 行名称和类型、画布文字与复制前相同。回到测试页，文件、页面、PageCount 选区、组件和属性、14 行的名称与顺序、画布文字与开始前一致，导出仍为 2× PNG。之后增加了复用预检选区和检查样式是否影响其他片段的逻辑，优化后的步数未在真机重测。分段搜索与样式查询通过模拟桌面验证。
 
@@ -250,7 +250,7 @@ get_children 和深度 1 的 get_tree_summary 均返回了这一条直接父子�
 
 在测试页向“序号 · 01”追加 JSX，正文为 45，4 使用 #48BCAF，5 加下划线。通过 34 步创建并核对直接父级。后续代码复用已完成的初始位置检查，这项优化通过了模拟测试，未重新统计真机步数。页面从 14 行增至 15 行。重开后 4 没有下划线，5 为黑色并带下划线。两段字号均为 18px，行高均为 24px。用 find_nodes 组合查询青色和下划线，没有误命中。查询青色、黑色加下划线分别命中 4 和 5。
 
-在空白处用相同内容的 HTML 复测。首次创建后按返回引用读取失败，原因是结束步骤清除了刚核对的记录。修复后从头执行 24 步，通过 rootNodeId 直接调用 get_jsx 和 get_computed_styles，得到同一份 JSX 和两段样式。将 JSX 交给 plan_insert 仍为一个文字层。[保存的表达式](examples/RichText.readback.jsx)已移除本地引用。没有在画布再次插入回读表达式。
+在空白处用相同内容的 HTML 复测。首次创建后按返回引用读取失败，原因是结束步骤清除了刚核对的记录。修复后从头执行 24 步，通过 rootNodeId 直接调用 get_jsx 和 get_computed_styles，得到同一份 JSX 和两段样式。将 JSX 交给 plan_insert 仍为一个文字层。[保存的表达式](../examples/RichText.readback.jsx)已移除本地引用。没有在画布再次插入回读表达式。
 
 每次试验均撤销新增内容。最后恢复 PageCount 选区，文件、页面、选中地址、组件、属性、正文和 14 行图层名称及类型均与开始前一致，导出预设仍为 2× PNG。整个过程未调用官方 MCP 或剪贴板。
 
@@ -264,7 +264,7 @@ get_children 和深度 1 的 get_tree_summary 均返回了这一条直接父子�
 
 在独立测试页的临时文字层上，update_styles 搜索 Microsoft YaHei 时返回同名字体和另一个 Microsoft YaHei UI。选择前者及 Bold，重选后在右侧 Text 栏核对，样式查询返回 700。搜索 Inter 时部分行没有辅助功能名称，按截图选择第一行。第一次直接点长列表第 16 项时选区丢失，操作停止。增加字形过滤后重新确认目标，再按字重 600 和斜体查询，18 项缩为 Semibold Italic 一项，复查属性栏通过。
 
-第二轮用 write_jsx 在空白处新建正文 78，指定 Microsoft YaHei 和字重 700。16 步后核对属性栏、图层及正文。get_jsx 与创建快照一致，[保存的表达式](examples/FontText.readback.jsx)已去掉本地引用。plan_insert 重新解析得到相同的字体族、700 和正体。按正文、字体和字重查找只命中该层。等效 HTML 已验证解析，带字体的嵌套和分段插入通过模拟测试。
+第二轮用 write_jsx 在空白处新建正文 78，指定 Microsoft YaHei 和字重 700。16 步后核对属性栏、图层及正文。get_jsx 与创建快照一致，[保存的表达式](../examples/FontText.readback.jsx)已去掉本地引用。plan_insert 重新解析得到相同的字体族、700 和正体。按正文、字体和字重查找只命中该层。等效 HTML 已验证解析，带字体的嵌套和分段插入通过模拟测试。
 
 两轮临时改动均已撤销。另开独立会话，确认已有文字层 01，查看 Text 栏的 Inter、Regular，通过 get_computed_styles 的 observedFont 记录截图读数。进入正文并退出后，按正文及 Inter、400 联合查询命中一项，get_jsx 含相同字体和正文。重新选择 PageCount，等待地址刷新后，文件、页面、选区、14 行、可见正文、组件、属性及 2× PNG 设置与测试前一致。
 
@@ -274,7 +274,7 @@ get_children 和深度 1 的 get_tree_summary 均返回了这一条直接父子�
 
 在 Paper Local · 测试页用 JSX 创建 12、两个空格加 34、56 三行文字。第一次检查发现，Windows 辅助功能的全选结果把第二行的缩进放在了第一行末尾。单独选第一行得到 12，单独选第二行得到两个空格加 34。退出并重开后仍有此差异。程序遇到歧义时现在逐行选中核对，不能仅按空格数量猜测。
 
-用 inspect_subtree 对这一层独立复核，历史查询 get_jsx 和快照一致，plan_insert 解析后保留三行与原缩进。撤销临时层后再次从头测试，write_jsx 和 continue_insert 用 20 步完成创建、重开和逐行核对。直接调用 get_jsx 与快照一致，get_computed_styles 返回 whiteSpace 为 pre-wrap。[记录的 JSX](examples/Multiline.readback.jsx)已移除本地引用，并把图层名属性更新为 layer-name。React 渲染测试确认此写法能保留图层名、连续空格和换行。
+用 inspect_subtree 对这一层独立复核，历史查询 get_jsx 和快照一致，plan_insert 解析后保留三行与原缩进。撤销临时层后再次从头测试，write_jsx 和 continue_insert 用 20 步完成创建、重开和逐行核对。直接调用 get_jsx 与快照一致，get_computed_styles 返回 whiteSpace 为 pre-wrap。[记录的 JSX](../examples/Multiline.readback.jsx)已移除本地引用，并把图层名属性更新为 layer-name。React 渲染测试确认此写法能保留图层名、连续空格和换行。
 
 关闭桌面会话，再用新会话和上次返回的节点引用调用 set_text_content，将上述正文改为 91、两个空格加 82。16 步完成写入、重开及逐行核对。用更新后引用调用 get_node_info 和 get_jsx，均保留原定换行和两个空格。逐步撤销修改和临时层后，恢复原文件、页面、PageCount 选区、14 行名称和类型、画布文字、组件、属性及 2× PNG 预设。指定父级的嵌套多行插入、替换副本及后续追加使用模拟桌面验证。
 

@@ -170,7 +170,7 @@ test('standard stdio client uses the official-shaped request with a simulated fo
   await c.connect(
     new StdioClientTransport({
       command: process.execPath,
-      args: [fileURLToPath(new URL('../test-fixtures/text-stdio.mjs', import.meta.url))],
+      args: [fileURLToPath(new URL('./fixtures/text-stdio.mjs', import.meta.url))],
     }),
   )
   t.after(() => c.close())

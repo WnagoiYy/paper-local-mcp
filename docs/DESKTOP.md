@@ -45,7 +45,7 @@ nodeRepl.write(await paperUI.call('get_guide', {topic:'mobile-status-bar'}))
 | 主题 | 内容 |
 |---|---|
 | paper-mcp-instructions | 设计、编辑、复查和交付 |
-| mobile-status-bar | 390 × 44 [可编辑状态栏](examples/MobileStatusBar.jsx)，包含时间、网络与电量 |
+| mobile-status-bar | 390 × 44 [可编辑状态栏](../examples/MobileStatusBar.jsx)，包含时间、网络与电量 |
 | figma-import | 按源设计参数重建图层，暂不能直接解析 .fig |
 | image-generation | 独立素材准备与图片填充读取，不调用 paper-gen:// |
 | components/using | 查找组件、放置实例、核对覆盖 |
@@ -78,7 +78,7 @@ if (nodeIds.length) {
 4. 预览修改时，传 fileId、inspectionId 和 prepareOnly=true。update_styles、update_props、set_text_content、rename_nodes 用 updates 数组，duplicate_nodes 用 nodes，move_nodes 用 moves，delete_nodes 和 reset_overrides 用 nodeIds。检查 plan 和 desktopCall。applied=false 表示尚未写入。仅把核对过的参数交回原桌面会话。原会话会核对本次检查记录和目标图层。若已切换页面、图层列表改变、属性或正文不符，停止并重新检查。分步操作中途停止不会撤销已提交的步骤。
 5. 文档变更后重新检查并导入。调用 desktop_forget 并传 inspectionId 可清除 stdio 内的快照。原桌面会话的记录用 cancel_inspection 单独清除。
 
-使用 SDK 时，[client.mjs](client.mjs) 可以自动带上本次检查的文件和检查 ID。以下示例假定调用方已收到 packet，并已建立普通 MCP 客户端 client。示例只生成方案。
+使用 SDK 时，[client.mjs](../client.mjs) 可以自动带上本次检查的文件和检查 ID。以下示例假定调用方已收到 packet，并已建立普通 MCP 客户端 client。示例只生成方案。
 
 ~~~js
 import { importInspection } from './client.mjs'
@@ -297,7 +297,7 @@ nodeRepl.write([textRun.plan, textRun.next])
 
 检查 next.phrase 和 next.selection 后，按上面的 continue_text_content 步骤执行。stage_inline 会把焦点移到属性框，commit_inline 提交后必须恢复原选区。核对完成后，nodes 中的 textRuns 记录各片段的 start、end、text、style 和 observedAt。偏移用 UTF-16 码元，end 不包含在片段内。片段之间的空格以完整正文为准。
 
-读取已有富文本时，给 inspect_subtree 加 readTextStyles 为 true。遇到多个可见片段，会逐段选中检查。get_node_info、get_computed_styles、get_jsx、export_jsx 可复用这些记录。find_nodes 的 matchedRuns 列出命中片段，同组样式条件必须在同一片段内同时满足。可参考[中文 React 导出](examples/InlineText.jsx)和[能通过创建预检的 JSX 表达式](examples/RichText.readback.jsx)。
+读取已有富文本时，给 inspect_subtree 加 readTextStyles 为 true。遇到多个可见片段，会逐段选中检查。get_node_info、get_computed_styles、get_jsx、export_jsx 可复用这些记录。find_nodes 的 matchedRuns 列出命中片段，同组样式条件必须在同一片段内同时满足。可参考[中文 React 导出](../examples/InlineText.jsx)和[能通过创建预检的 JSX 表达式](../examples/RichText.readback.jsx)。
 
 ### 原有单节点调用
 
@@ -578,7 +578,7 @@ const plan = await paperUI.call('update_pages', {
 
 ## 嵌套 HTML 和 JSX
 
-可直接使用[分页示例](examples/pagination.jsx)。先用 plan_insert 传 format 与 source，检查节点数量、文字和各层样式。这一步不操作窗口。容器仅支持 div，方向为 row 或 column，文字为 p、pre 或 span。最多 48 个节点、根以下 8 层、总计 256 个 UTF-16 码元。新正文可用可打印 ASCII、连续空格和显式换行。图层名可以包含中文。超出图层面板可见范围可能中断操作。
+可直接使用[分页示例](../examples/pagination.jsx)。先用 plan_insert 传 format 与 source，检查节点数量、文字和各层样式。这一步不操作窗口。容器仅支持 div，方向为 row 或 column，文字为 p、pre 或 span。最多 48 个节点、根以下 8 层、总计 256 个 UTF-16 码元。新正文可用可打印 ASCII、连续空格和显式换行。图层名可以包含中文。超出图层面板可见范围可能中断操作。
 
 1. 先 get_selection，检查页面和选区。write_jsx 传 jsx，write_html 传 html。另传最新 revision、file、page 和 mode。insert 选择文字工具，检查截图后，在首次 create_text 步骤提供空白点 x、y。注意留出容器扩展的空间。
 2. 要沿用现有文字层，预检时传 reuseText，写入时使用 wrap-text 并传 reuse 对象，包含 index、name 和 text。第一个文字叶必须与现有正文完全一致。允许复用已有中文，不会键入新中文。此模式改变现有文字层的父级。
@@ -595,7 +595,7 @@ const plan = await paperUI.call('update_pages', {
 <pre>12<br />{"  34"}<br />56</pre>
 ~~~
 
-这段 JSX 创建一个文字层，第二行前有两个空格。pre 表示保留显式空白，使用 Paper 文字层的字体和换行布局，不会自动换成等宽字体。单独插入时查看 verifiedLines、rootNodeId 和 snapshot.jsx。插入指定画板时查看 verifiedStructure 和 snapshot。可直接重新解析[真机读回示例](examples/Multiline.readback.jsx)。
+这段 JSX 创建一个文字层，第二行前有两个空格。pre 表示保留显式空白，使用 Paper 文字层的字体和换行布局，不会自动换成等宽字体。单独插入时查看 verifiedLines、rootNodeId 和 snapshot.jsx。插入指定画板时查看 verifiedStructure 和 snapshot。可直接重新解析[真机读回示例](../examples/Multiline.readback.jsx)。
 
 更新同一层可用 `set_text_content({fileId, updates:[{nodeId,html:"91<br>  82"}]})`。调用方按 next 分步执行。重开后如果全选读数把缩进合并到了上一行末尾，review_line 步骤会从第一行开始逐行选中，检查每一行的真实内容。没有这种歧义时直接核对全文。重新连接后可用 inspect_subtree 取得相同的正文。逐行核对过的记录会标出 lineSelectionVerified。若同时请求 readTextStyles，检查 inlineStylesUnavailable，这些行没有逐段读取样式。
 
@@ -620,7 +620,7 @@ const plan = await paperUI.call('update_pages', {
 
 每个子层先 select_layer。若为文字，依次 begin_text、end_text，确认全选正文与编辑器一致。随后 select_parent、begin_rename、cancel_field，核对父层名称框位置。中间不插入其他步骤，也不更改名称。对容器子层省略两个文字步骤。父层行索引可能在关闭名称框后改变，须取最新索引。
 
-给 get_jsx 传 observedRoot 对象，包含 index 和 name。输出 tree、jsx、missingText、inferredDirections 和 unknownDirections。名称不会用作正文。仅导出两分钟内已确认的关系，未核对的部分留空。若样式记录冲突，重新检查相关行。操作期间他人修改了属性而图层列表未变时，旧观察可能失效。示例见[画布回读结果](examples/pagination-readback.jsx)。
+给 get_jsx 传 observedRoot 对象，包含 index 和 name。输出 tree、jsx、missingText、inferredDirections 和 unknownDirections。名称不会用作正文。仅导出两分钟内已确认的关系，未核对的部分留空。若样式记录冲突，重新检查相关行。操作期间他人修改了属性而图层列表未变时，旧观察可能失效。示例见[画布回读结果](../examples/pagination-readback.jsx)。
 
 ## 页面、图层与 Theme
 
@@ -679,7 +679,7 @@ await paperUI.call('update_styles', {
 - fontFamily 只接收单个名称。只指定字体族时不主动选字形。fontWeight 接受 normal、bold 或 100 至 900 的整百数。只传字重时按正体查找，只传 normal 或 italic 时按 400 查找。字体不提供该字形或结果不唯一时停止。
 - 调用方检查每一步后再发 continue_styles 或 continue_insert。若 next.reviewRows 或 next.args.reviewRows 为 true，先在截图中找到名称完全相同的行，再传 familyRow。比如第一行确实为 Inter 时传 `{position:1,name:"Inter"}`。不要把 Inter Tight 当成 Inter。
 - 出现 next.reviewFont 时，在最新截图的 Text 属性栏核对实际值，通过 observedFont 返回读到的 family、style。不要把请求值直接当成截图结果。遇到截断、混合字体或看不清的字形就停止。菜单关闭后会重新检查图层。操作分次提交，失败时可能已有部分修改。
-- 成功的批量更新在 verifiedNodes 中标明 fontReview。创建结果带 verifiedTypography、fontReview 和已核对的 snapshot。可用节点引用调用 get_computed_styles、find_nodes、get_jsx。单层示例见[读回的 JSX](examples/FontText.readback.jsx)。
+- 成功的批量更新在 verifiedNodes 中标明 fontReview。创建结果带 verifiedTypography、fontReview 和已核对的 snapshot。可用节点引用调用 get_computed_styles、find_nodes、get_jsx。单层示例见[读回的 JSX](../examples/FontText.readback.jsx)。
 
 读取已有文字层时，先通过 select_layer、begin_rename、cancel_field 确认目标，检查 nodeCheck.matched。然后无参数调用 get_screenshot，核对返回的 nodeReference 及右侧 Text 属性栏。以下示例仅适用于实际显示 Inter 和 Regular 的情况。
 
@@ -716,7 +716,7 @@ await paperUI.call('get_font_family_info', {
 
 选择 Static Mesh Gradient 后，get_node_info 的 node.shader.props 包含可见参数。get_jsx 返回公开 React 包的导入语句和标签。适配器只解析静态语法，不安装和执行这个包。参数名与单位参照 [Paper Shaders 文档](https://shaders.paper.design/static-mesh-gradient)。没有读到的颗粒效果、约束和隐藏项不写入代码。
 
-新建时，把 [JSX 样例](examples/StaticMeshGradient.input.jsx) 传给 plan_insert。回到 Design，确认已取消选区并检查画布中间的放置位置。write_jsx 使用 insert 模式打开 Shaders 面板。核对 next 后按次调用 continue_insert。Paper 默认添加 800 × 600 的着色器，可能遮挡原有内容。新建只接受四个不透明的六位十六进制颜色，或省略 colors 保留原生默认值。
+新建时，把 [JSX 样例](../examples/StaticMeshGradient.input.jsx) 传给 plan_insert。回到 Design，确认已取消选区并检查画布中间的放置位置。write_jsx 使用 insert 模式打开 Shaders 面板。核对 next 后按次调用 continue_insert。Paper 默认添加 800 × 600 的着色器，可能遮挡原有内容。新建只接受四个不透明的六位十六进制颜色，或省略 colors 保留原生默认值。
 
 ### 按顺序修改渐变
 
@@ -818,7 +818,7 @@ nodeRepl.write([discussion.next, discussion.filter, discussion.item, discussion.
 
 ## 从 JSX 函数创建组件
 
-使用 [PageCount 输入](examples/PageCount.input.jsx) 这样的单个导出函数，也可用 `export const Tide = () => <div><span>42</span></div>` 或在声明后单独写 `export default Tide`。函数名用大写字母开头，根节点为 Flex 容器。只解析静态返回值。不能使用参数、导入、事件处理器、函数调用或外部变量。
+使用 [PageCount 输入](../examples/PageCount.input.jsx) 这样的单个导出函数，也可用 `export const Tide = () => <div><span>42</span></div>` 或在声明后单独写 `export default Tide`。函数名用大写字母开头，根节点为 Flex 容器。只解析静态返回值。不能使用参数、导入、事件处理器、函数调用或外部变量。
 
 1. 用 plan_component 传 module 预检。若返回 requiresWindowsText，检查宿主的原生文字能力和 temporaryText。中文正文遵循[单行文字实验](WINDOWS-TEXT.md#用-html-或-jsx-新建中文文字层)的限制。
 2. 在 Design 调用 `write_jsx_component({fileId,jsx})`，jsx 为完整模块。首次调用只返回计划。检查 prepared、name、plannedNodes 和 next，再用 continue_insert 逐步执行。若两个标签可用，先切到 Components 检查完整列表和重名，再切回 Design。检查通过后才进入选点步骤。检查 keepInstance 和 requiresRemovalConfirmation。Design、Components 和页面列表可见时默认准备移除临时实例。指定 keepInstance=true 可保留实例，指定 false 而面板不齐时会在创建前停止。传 componentId 会拒绝更新。旧版传 mode 为 create、keepInstance 为 true、module 和最新文件、页面、版本时会立即开始第一步。
@@ -831,11 +831,11 @@ nodeRepl.write([discussion.next, discussion.filter, discussion.item, discussion.
 
 在 Components 读取完整列表，取得唯一名称对应的 componentId。切回 Design，选择没有覆盖的实例，按下节步骤核对每个子层和父级。两分钟内调用 get_jsx_component，传 fileId 和 componentId。多个实例重名或实例已改名时，另传 observedRoot 的 index 和 name。
 
-code 保留图层名。source 为 observed-instance，definitionAvailable 为 false。返回的 preflight.accepted 表示生成结果是否通过本地创建预检。看不到的节点、原始元素 ID、源代码关联、参数和插槽都无法还原，不能据此更新主组件。要在同一页面新建副本，先修改函数名和根图层名。实测样例见 [PageCount.observed.jsx](examples/PageCount.observed.jsx)。
+code 保留图层名。source 为 observed-instance，definitionAvailable 为 false。返回的 preflight.accepted 表示生成结果是否通过本地创建预检。看不到的节点、原始元素 ID、源代码关联、参数和插槽都无法还原，不能据此更新主组件。要在同一页面新建副本，先修改函数名和根图层名。实测样例见 [PageCount.observed.jsx](../examples/PageCount.observed.jsx)。
 
 ## 关联项目组件
 
-桌面适配器可以在导出页面时直接引用项目里的 React 组件。下面用实测的 [PageCount 实现](examples/PageCount.export.jsx) 和 [调用示例](examples/LinkedPagination.jsx) 演示。宿主在 openDesktop 的第三个参数中指定项目目录和允许读取的文件。
+桌面适配器可以在导出页面时直接引用项目里的 React 组件。下面用实测的 [PageCount 实现](../examples/PageCount.export.jsx) 和 [调用示例](../examples/LinkedPagination.jsx) 演示。宿主在 openDesktop 的第三个参数中指定项目目录和允许读取的文件。
 
 ~~~js
 const componentProject = {
@@ -866,7 +866,7 @@ const result = await paperUI.call('export_jsx', {
 nodeRepl.write([component.link, result.sourceLinks, result.code])
 ~~~
 
-3. 检查 sourceLinks 中的 sourceVerified、renderVerified 和 reused。三者都为 true 时，输出应当类似 [PageCount.linked.jsx](examples/PageCount.linked.jsx)。outputFilePath 只用于计算相对导入路径，默认按项目根目录下的 PaperExport.jsx 计算。工具返回代码，不写入目标文件。
+3. 检查 sourceLinks 中的 sourceVerified、renderVerified 和 reused。三者都为 true 时，输出应当类似 [PageCount.linked.jsx](../examples/PageCount.linked.jsx)。outputFilePath 只用于计算相对导入路径，默认按项目根目录下的 PaperExport.jsx 计算。工具返回代码，不写入目标文件。
 4. 解除关联用 `await paperUI.call('set_component_link', { ...ids, link: null })`。更换关联时传完整 link。默认只在当前会话保存。开启 componentProject.persist 后，本地记录保存在项目根目录的 .paper-local-links 下，包含组件名、相对路径、关联元数据和校验摘要。清除时将关联值写为空。两种方式均不会修改 Paper。
 
 只支持单文件导出的无参静态函数、带内联样式的 div 和 span，以及直接使用该组件的无参示例。只解析源码，不执行项目代码。具名导出用实际导出名。若项目使用别名，配置项与 link 都要写入相同的 importSource，并且示例中必须实际使用该别名。别名解析关系由宿主提供。暂不支持只有包名的外部依赖。可选的版本、提交和仓库字段仅作为调用方提供的元数据保存。
@@ -888,7 +888,7 @@ nodeRepl.write(result.code)
 
 静态导出保留两分钟内已核对的记录，见 observedAt。普通搜索与写入仍限 45 秒。若已确认直接父子关系但缺少子层属性，会提示重新核对。未检查过或折叠的图层可能没有任何记录，complete 仍为 false。
 
-- 选择 inline 可直接使用内联样式。tailwind 使用任意属性类，需要项目配置 Tailwind 并扫描该文件。参见 [内联样例](examples/PageCount.export.jsx) 和 [Tailwind 样例](examples/PageCount.tailwind.jsx)。
+- 选择 inline 可直接使用内联样式。tailwind 使用任意属性类，需要项目配置 Tailwind 并扫描该文件。参见 [内联样例](../examples/PageCount.export.jsx) 和 [Tailwind 样例](../examples/PageCount.tailwind.jsx)。
 - helpers 列出由相同组件名和相同渲染内容复用的函数。带覆盖的实例按已核对图层展开，renderedInstances 列出实例和嵌套覆盖标记。无法读取具体覆盖项、参数和 Paper 原生源码链接。本地关联见上一节。
 - 检查 missingAssets、unknownLayouts 和 unknownDirections。图片填充不会自动嵌入模块，静态网格渐变需要项目安装对应的 React 包。非 Flex 容器在所有已核对子层都有相对坐标时采用绝对定位，见 freeLayouts。未读取的字体族、字重和图层效果可能造成差异。
 
@@ -898,7 +898,7 @@ nodeRepl.write(result.code)
 
 先展开需要读取的所有图层，逐条核对父子关系。组件文字层有时没有 Aa 标记，选择后按 node.kind 识别。读取每个文字层的全部正文，不能用名称代替。最后选中根实例，调用 export_jsx_component 并传 observedRoot 的最新 index、name。可传 exportName 和 defaultExport。若实例已有覆盖，保留用户改动，换用未改动的实例。工具不会自动清除覆盖。
 
-返回的 code 是静态 React 模块，originalSource 和 propsRecovered 均为 false。partial 为 true，遗漏未确认的图层，方向推断与未知项分别列在 inferredDirections 和 unknownDirections。无法确认字体族、字重、原始参数或组件库源码。工具会把 Fit 映射成 fit-content，复用时检查字体与布局。示例见 [LocalPagination](examples/LocalPagination.jsx) 和 [PageCount](examples/PageCount.jsx)。
+返回的 code 是静态 React 模块，originalSource 和 propsRecovered 均为 false。partial 为 true，遗漏未确认的图层，方向推断与未知项分别列在 inferredDirections 和 unknownDirections。无法确认字体族、字重、原始参数或组件库源码。工具会把 Fit 映射成 fit-content，复用时检查字体与布局。示例见 [LocalPagination](../examples/LocalPagination.jsx) 和 [PageCount](../examples/PageCount.jsx)。
 
 ## 按节点截图
 

@@ -38,7 +38,7 @@ node --test tests/public-page.test.mjs
 
 ## 连接
 
-1. 使用者允许加载扩展后，在 Chromium 测试配置中加载 [browser 目录](browser/manifest.json) 的未打包扩展。扩展仅声明 activeTab 和 scripting，未要求常驻站点权限、调试权限或剪贴板权限。
+1. 使用者允许加载扩展后，在 Chromium 测试配置中加载 [browser 目录](../browser/manifest.json) 的未打包扩展。扩展仅声明 activeTab 和 scripting，未要求常驻站点权限、调试权限或剪贴板权限。
 2. 在已登录的 Paper 网页中打开目标文件和页面。通过 paper_local 调用 browser_connect，获取一次性配对码，在当前页的扩展弹窗中手动输入。配对有效期为 5 分钟。不要把配对码放进项目、截图或工单。
 3. browser_status 检查连接。browser_get_basic_info 核对当前文件和页面。切换页面、关闭或重载标签页后需要重新配对。使用结束时调用 browser_disconnect 或点击断开连接。
 

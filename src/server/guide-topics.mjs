@@ -4,7 +4,7 @@ import { z } from 'zod'
 const load = (path) => readFileSync(new URL(path, import.meta.url), 'utf8').trim()
 const code = (path) => '~~~jsx\n' + load(path) + '\n~~~'
 const topics = new Map([
-  ['paper-mcp-instructions', () => load('../../GUIDE.md')],
+  ['paper-mcp-instructions', () => load('../../docs/GUIDE.md')],
   [
     'mobile-status-bar',
     () => `# 移动端状态栏

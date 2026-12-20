@@ -149,14 +149,20 @@ test('lost acknowledgement, unchanged field or changed target never report succe
   }
 })
 const built = existsSync(
-  new URL('../windows-design/bin/Release/net8.0-windows/PaperLocal.Design.dll', import.meta.url),
+  new URL(
+    '../native/windows-design/bin/Release/net8.0-windows/PaperLocal.Design.dll',
+    import.meta.url,
+  ),
 )
 test(
   'real stdio handshake and tool discovery never require a desktop read',
   { skip: !built || process.platform !== 'win32' },
   async (t) => {
     const hasText = existsSync(
-      new URL('../windows-text/bin/Release/net8.0-windows/PaperLocal.Text.dll', import.meta.url),
+      new URL(
+        '../native/windows-text/bin/Release/net8.0-windows/PaperLocal.Text.dll',
+        import.meta.url,
+      ),
     )
     for (const [write, text, read] of [
       [false, false],

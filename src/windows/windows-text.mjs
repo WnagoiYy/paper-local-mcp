@@ -8,7 +8,10 @@ import { z } from 'zod'
 import { parseFragment } from 'parse5'
 
 const dll = fileURLToPath(
-  new URL('../../windows-text/bin/Release/net8.0-windows/PaperLocal.Text.dll', import.meta.url),
+  new URL(
+    '../../native/windows-text/bin/Release/net8.0-windows/PaperLocal.Text.dll',
+    import.meta.url,
+  ),
 )
 const source = 'Paper Desktop Windows text selection'
 const ref = z.string().regex(/^wt1\.[a-f0-9-]{36}$/)

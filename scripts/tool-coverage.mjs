@@ -5,7 +5,7 @@ import { openDesktop } from '../desktop.mjs'
 // A local snapshot of the public names and top-level arguments. No Paper
 // client, app or document is needed to inspect the in-memory tool catalogue.
 export async function toolCoverage(stdioTools) {
-  const load = (name) => readFileSync(new URL('../' + name, import.meta.url), 'utf8')
+  const load = (name) => readFileSync(new URL('../docs/' + name, import.meta.url), 'utf8')
   const spec = JSON.parse(load('tool-contract.json'))
   const rows = load('COVERAGE.md')
     .split(/\r?\n/)

@@ -5,16 +5,23 @@ import { parseFragment } from 'parse5'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { chromium } from 'playwright-core'
 import { familyNames, localFontInfo } from '../design/local-fonts.mjs'
 import { extraTools, tokenCSS } from './extras.mjs'
 import { guide, guideDescription, guideShape } from './guide-topics.mjs'
 
+function databasePath() {
+  if (process.env.PAPER_LOCAL_DB) return process.env.PAPER_LOCAL_DB
+  const legacy = new URL('../../drafts.sqlite', import.meta.url)
+  if (existsSync(legacy)) return fileURLToPath(legacy)
+  const dir = new URL('../../.local/', import.meta.url)
+  mkdirSync(dir, { recursive: true, mode: 0o700 })
+  return fileURLToPath(new URL('drafts.sqlite', dir))
+}
+
 export function makeServer(compat) {
-  const db = new DatabaseSync(
-    process.env.PAPER_LOCAL_DB || fileURLToPath(new URL('../../drafts.sqlite', import.meta.url)),
-  )
+  const db = new DatabaseSync(databasePath())
   db.exec(
     'PRAGMA busy_timeout=4000; CREATE TABLE IF NOT EXISTS drafts(id TEXT PRIMARY KEY, data TEXT)',
   )
@@ -32,7 +39,7 @@ export function makeServer(compat) {
         {
           type: 'text',
           text: compat
-            ? readFileSync(new URL('../../GUIDE-legacy.md', import.meta.url), 'utf8')
+            ? readFileSync(new URL('../../.local/legacy/GUIDE-legacy.md', import.meta.url), 'utf8')
             : guide(topic),
         },
       ],
@@ -662,7 +669,10 @@ export function makeServer(compat) {
     },
     async () => ({
       content: [
-        { type: 'text', text: readFileSync(new URL('../../DESKTOP.md', import.meta.url), 'utf8') },
+        {
+          type: 'text',
+          text: readFileSync(new URL('../../docs/DESKTOP.md', import.meta.url), 'utf8'),
+        },
       ],
     }),
   )

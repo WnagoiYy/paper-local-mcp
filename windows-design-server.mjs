@@ -13,7 +13,10 @@ if (textWritable && args.includes('--read-text'))
 if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('Requires x64 Windows')
 const dotnet = join(process.env.ProgramFiles, 'dotnet', 'dotnet.exe')
 const dll = fileURLToPath(
-  new URL('./windows-design/bin/Release/net8.0-windows/PaperLocal.Design.dll', import.meta.url),
+  new URL(
+    './native/windows-design/bin/Release/net8.0-windows/PaperLocal.Design.dll',
+    import.meta.url,
+  ),
 )
 if (!existsSync(dotnet) || !existsSync(dll)) throw Error('Run npm run build:windows-design first')
 function send(request) {

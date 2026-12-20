@@ -45,7 +45,7 @@ export function tokenCSS(tokens = []) {
 }
 function save(bytes, ext) {
   const dir =
-    process.env.PAPER_EXPORT_DIR || fileURLToPath(new URL('../../exports/', import.meta.url))
+    process.env.PAPER_EXPORT_DIR || fileURLToPath(new URL('../../.local/exports/', import.meta.url))
   mkdirSync(dir, { recursive: true })
   const path = join(dir, randomUUID() + '.' + ext)
   writeFileSync(path, bytes, { flag: 'wx' })
