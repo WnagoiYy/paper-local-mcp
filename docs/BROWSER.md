@@ -21,7 +21,11 @@
 
 ### 按节点截图和导出
 
-以下三个工具仅在 `--public-page` 模式下提供。先从 get_basic_info 或 find_nodes 取 fileId 和实际节点 ID。
+`--public-page` 和 `--browser` 均支持以下工具。先从 get_basic_info 或 find_nodes 取 fileId 和实际节点 ID。默认草稿服务中请加 `browser_` 前缀。
+
+配对模式需要扩展 0.6.0 或更高版本。扩展按请求读取目标子树，在本机独立的离线浏览器中根据计算样式和文字重建图层。它不截取标签页，不改变原页面，也不下载文件里的字体。内置 Geist 和 Inter 拉丁字形，其他字体使用本机字体。缺字、字体版本、复杂排版和局部样式可能造成差异。
+
+配对模式每次最多读取 400 个元素和文本节点，数据上限 250 KiB。遇到外部图片、SVG、画布、活动编辑框或无法还原的嵌入元素时会拒绝导出。退出编辑后可重新请求。生成图片后会再次读取目标子树，丢弃期间发生变化的结果。
 
 - `get_screenshot` 接收 fileId、nodeId，返回 PNG。scale 为 0.5 到 2，默认 1。可传 region 指定节点内的 x、y、width、height，按原始尺寸计算。
 - `export` 接收 fileId 和 nodes。每个节点可选 png、jpg、webp、avif 或 pdf。scale 支持倍数 `2x`、宽度 `300w`、高度 `200h` 或短边 `100p`。
@@ -44,7 +48,7 @@
 
 ~~~powershell
 $env:PAPER_PUBLIC_TEST = '1'
-node --test tests/public-page.test.mjs
+node --test tests/public-page.test.mjs tests/paired-raster.test.mjs
 ~~~
 
 ## 按 ID 查询

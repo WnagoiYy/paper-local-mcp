@@ -1,6 +1,6 @@
 {
   "name": "paper-local-mcp",
-  "version": "3.2.2",
+  "version": "3.3.0",
   "description": "Independent local JSX drafts and Paper web tools",
   "main": "server.mjs",
   "scripts": {
@@ -28,6 +28,8 @@
   "type": "commonjs",
   "dependencies": {
     "@babel/parser": "^7.29.21",
+    "@fontsource-variable/geist": "^5.3.1",
+    "@fontsource-variable/inter": "^5.3.2",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "image-size": "^2.4.0",
     "jpeg-js": "^0.4.4",

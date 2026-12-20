@@ -279,18 +279,25 @@ export async function exportPublic(
   return {
     fileId: args.fileId,
     files,
-    scope: 'Rendered public nodes. PDF pages are raster images in request order.',
+    scope: reader.paired
+      ? 'Offline reconstruction of paired nodes using local fonts. PDF pages are raster images in request order.'
+      : 'Rendered public nodes. PDF pages are raster images in request order.',
   }
 }
-export function registerPublicRaster(server, reader, scope) {
+export function registerPublicRaster(server, reader, scope, prefix = '') {
+  const source = reader.paired
+    ? 'Reconstruct paired layers offline with local fonts. External images, embedded media and active editors are unsupported. '
+    : ''
   for (const name of ['export', 'export_combined_pdf']) {
     const combined = name === 'export_combined_pdf'
     server.registerTool(
-      name,
+      prefix + name,
       {
-        description: combined
-          ? 'Save a raster PDF in nodeIds order under PAPER_EXPORT_DIR or the user export directory.'
-          : 'Save public node images under PAPER_EXPORT_DIR or the user export directory. Pass nodes keyed by ID, each with an array of format and scale settings. Scales include 2x, 300w, 200h, 100p (short edge). PDF uses raster pages.',
+        description:
+          source +
+          (combined
+            ? 'Save a raster PDF in nodeIds order under PAPER_EXPORT_DIR or the user export directory.'
+            : 'Save node images under PAPER_EXPORT_DIR or the user export directory. Pass nodes keyed by ID, each with an array of format and scale settings. Scales include 2x, 300w, 200h, 100p (short edge). PDF uses raster pages.'),
         inputSchema: combined
           ? { ...scope, nodeIds: z.array(id).min(1).max(12) }
           : {
@@ -301,16 +308,24 @@ export function registerPublicRaster(server, reader, scope) {
       },
       async (args) => ({
         content: [
-          { type: 'text', text: JSON.stringify(await exportPublic(reader, args, combined)) },
+          {
+            type: 'text',
+            text: JSON.stringify(
+              await (reader.withBatch
+                ? reader.withBatch((batch) => exportPublic(batch, args, combined))
+                : exportPublic(reader, args, combined)),
+            ),
+          },
         ],
       }),
     )
   }
   server.registerTool(
-    'get_screenshot',
+    prefix + 'get_screenshot',
     {
       description:
-        'Render one public node as a transparent PNG isolated from the editor. Region uses local 1x coordinates. Root rotation and canvas zoom are removed.',
+        source +
+        'Render one node as a transparent PNG isolated from the editor. Region uses local 1x coordinates. Root rotation and canvas zoom are removed.',
       inputSchema: {
         ...scope,
         nodeId: id,

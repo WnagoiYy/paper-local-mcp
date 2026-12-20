@@ -91,6 +91,7 @@ async function connect(code) {
             'get_tree_summary',
             'find_nodes',
             'rendered_subtree',
+            'raster_snapshot',
             'get_selection',
             'get_node_info',
             'get_computed_styles',

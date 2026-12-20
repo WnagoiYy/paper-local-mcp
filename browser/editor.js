@@ -38,6 +38,7 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
       'get_tree_summary',
       'find_nodes',
       'rendered_subtree',
+      'raster_snapshot',
     ].includes(method) ||
     args.nodeIds ||
     (method === 'get_selection' && !el)
@@ -354,6 +355,59 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
         total,
         truncated: total > matches.length,
       }
+    }
+    if (method === 'raster_snapshot') {
+      const target = lookup(args.nodeId).el
+      if (!target.getClientRects().length || getComputedStyle(target).visibility !== 'visible')
+        throw Error('Choose a visible node')
+      const properties = (
+        'display position top left right bottom z-index box-sizing width height min-width min-height max-width max-height ' +
+        'padding margin border-top border-right border-bottom border-left border-radius box-shadow opacity overflow-x overflow-y ' +
+        'background-color background-image background-size background-repeat background-position background-clip background-origin ' +
+        'flex-direction flex-wrap flex-grow flex-shrink flex-basis align-self align-items align-content justify-content gap order ' +
+        'grid-template-columns grid-template-rows grid-column grid-row justify-self justify-items ' +
+        'transform transform-origin translate rotate scale color font-family font-size font-weight font-style line-height ' +
+        'letter-spacing word-spacing white-space text-align text-decoration text-transform text-shadow text-indent direction ' +
+        'vertical-align overflow-wrap word-break text-overflow -webkit-text-fill-color -webkit-text-stroke filter clip-path isolation mix-blend-mode'
+      ).split(' ')
+      const rows = []
+      function visit(el, parent, depth, textLayer) {
+        if (rows.length >= 400 || depth > 48) throw Error('Select a smaller branch for rendering')
+        if (el.nodeType === Node.TEXT_NODE) {
+          if (!textLayer && el.data.trim()) throw Error('Unmarked text in render target')
+          if (textLayer || el.data) rows.push({ parent, text: el.data })
+          return
+        }
+        if (el.nodeType === Node.COMMENT_NODE) return
+        const css = getComputedStyle(el)
+        if (css.display === 'none') return
+        if (
+          !el.matches(
+            'div,span,p,strong,em,b,i,u,s,br,section,article,header,footer,h1,h2,h3,h4,h5,h6',
+          ) ||
+          el.isContentEditable ||
+          el.shadowRoot ||
+          css.visibility !== 'visible' ||
+          css.maskImage !== 'none' ||
+          css.backdropFilter !== 'none' ||
+          ['::before', '::after'].some(
+            (p) => !['none', 'normal'].includes(getComputedStyle(el, p).content),
+          )
+        )
+          throw Error('Unsupported embedded content or active editor in render target')
+        const style = {}
+        for (const k of properties) {
+          const v = css.getPropertyValue(k)
+          if (/url\s*\(|image-set\s*\(|paint\s*\(/i.test(v))
+            throw Error('Image assets cannot be rendered offline')
+          if (v) style[k] = v
+        }
+        const index = rows.push({ parent, br: el.localName === 'br', style }) - 1
+        const marked = textLayer || el.matches('[data-text-color-fill],[data-paper-text-block]')
+        for (const child of el.childNodes) visit(child, index, depth + 1, marked)
+      }
+      visit(target, null, 0, false)
+      return { ...page, nodeId: args.nodeId, rows }
     }
     if (method === 'rendered_subtree') {
       const rows = []

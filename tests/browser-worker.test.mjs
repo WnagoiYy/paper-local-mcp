@@ -2,6 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { WebSocket } from 'ws'
+import { PNG } from 'pngjs'
+import { PDFDocument } from 'pdf-lib'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
@@ -37,12 +42,15 @@ test('scoped pairing refuses a different page, legacy handshake and mismatched r
 })
 test(
   'real extension worker and MCP server with mocked Chrome tab APIs on an offline document',
-  { timeout: 60000 },
+  { timeout: 90000 },
   async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'paper-paired-'))
+    t.after(() => rm(dir, { recursive: true, force: true }))
     const client = new Client({ name: 'extension-check', version: '1' })
     await client.connect(
       new StdioClientTransport({
         command: process.execPath,
+        env: { ...process.env, PAPER_EXPORT_DIR: dir },
         args: [fileURLToPath(new URL('../cli.mjs', import.meta.url)), '--browser'],
       }),
     )
@@ -245,6 +253,43 @@ test(
     )
     const after = await call('get_node_info', { fileId, nodeIds: [leaf.id] })
     assert.equal(after.nodes[0].textContent, '新标题 🌄')
+    await page.evaluate(() => {
+      const card = document.querySelector('[data-node-id=card]')
+      card.style.cssText = 'width:120px;height:90px;background:red;transform:scale(.4);display:flex'
+      card.firstElementChild.style.cssText =
+        'margin-left:auto;width:50px;height:90px;background:blue'
+      card.insertAdjacentHTML(
+        'afterend',
+        '<div style="position:fixed;inset:0;background:lime"></div>',
+      )
+    })
+    const layout = await page.content()
+    const shot = await client.callTool({
+      name: 'get_screenshot',
+      arguments: {
+        fileId,
+        nodeId: 'card',
+        region: { x: 60, y: 65, width: 20, height: 10 },
+        scale: 2,
+      },
+    })
+    assert.ok(!shot.isError, shot.content[0].text)
+    const png = PNG.sync.read(Buffer.from(shot.content[1].data, 'base64'))
+    assert.deepEqual([png.width, png.height], [40, 20])
+    assert.equal(png.data.readUInt32BE(19 * 4), 0xff0000ff)
+    assert.equal(png.data.readUInt32BE(20 * 4), 0x0000ffff)
+    const exported = await call('export', {
+      fileId,
+      nodes: { card: [{ format: 'png', scale: '60w' }] },
+    })
+    assert.equal(PNG.sync.read(await readFile(exported.files[0].path)).width, 60)
+    const pdf = await call('export_combined_pdf', { fileId, nodeIds: [leaf.id, 'card'] })
+    const pages = (await PDFDocument.load(await readFile(pdf.files[0].path))).getPages()
+    assert.deepEqual(
+      pages.map((p) => p.getWidth()),
+      [37.5, 90],
+    )
+    assert.equal(await page.content(), layout)
     assert.deepEqual(await verify(), {
       matches: true,
       observation: 'same-document',

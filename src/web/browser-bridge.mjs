@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { parseBody } from '../design/text-update.mjs'
 import { renderedJSX } from './rendered-jsx.mjs'
 import { registerPublicRaster } from './public-raster.mjs'
+import { pairedRaster } from './paired-raster.mjs'
 import { familyNames, localFontInfo } from '../design/local-fonts.mjs'
 import { readWebAsset, originalImage, jpegPreview } from '../export/fill-image.mjs'
 import { searchShape } from '../design/node-search.mjs'
@@ -235,7 +236,7 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
       return { ...usage, ...records, localScope, complete: false }
     },
   )
-  if (reader) registerPublicRaster(server, reader, scope)
+  registerPublicRaster(server, reader ?? pairedRaster(bridge), scope, standalone ? '' : 'browser_')
   register(
     'get_tokens',
     'Read observed Paper CSS variables from rendered layers. Names retain the raw --x- form in rawName. Filter normalized names with * wildcards. Conflicting values are listed in unresolved, never emitted in CSS.',
