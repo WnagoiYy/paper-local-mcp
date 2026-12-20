@@ -15,7 +15,12 @@ export function textReadback(now = Date.now) {
       const id = key(result, result.nodeId)
       recent.delete(id)
       if (recent.size >= 50) recent.delete(recent.keys().next().value)
-      recent.set(id, { documentId, expected: digest(result.text), until: now() + 900000 })
+      recent.set(id, {
+        documentId,
+        expected: digest(result.text),
+        styles: result.textStyles,
+        until: now() + 900000,
+      })
     },
     compare(documentId, result) {
       prune()
@@ -25,8 +30,9 @@ export function textReadback(now = Date.now) {
         const available =
           node.editing === false &&
           node.textTruncated === false &&
-          typeof node.textContent === 'string'
-        node.writeReadback = {
+          typeof node.textContent === 'string' &&
+          (!item.styles || !!node.textStyles)
+        node[item.styles ? 'styleReadback' : 'writeReadback'] = {
           observation: node.editing
             ? 'editor-active'
             : !available
@@ -34,7 +40,11 @@ export function textReadback(now = Date.now) {
               : documentId === item.documentId
                 ? 'same-document'
                 : 'new-document',
-          matches: available ? digest(node.textContent) === item.expected : null,
+          matches: available
+            ? digest(node.textContent) === item.expected &&
+              (!item.styles ||
+                Object.entries(item.styles).every(([k, v]) => node.textStyles[k] === v))
+            : null,
           cloudSaveVerified: false,
         }
       }

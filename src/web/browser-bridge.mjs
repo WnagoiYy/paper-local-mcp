@@ -21,9 +21,11 @@ export function makeBridge() {
     requested,
     paired,
     documentId,
+    textFormatting = false,
     tries = 0
   const status = () => ({
     connected: !!client,
+    ...(client && { textFormatting }),
     pairing: !!listener && !client,
     ...(paired ?? requested),
     expiresAt: listener ? new Date(deadline).toISOString() : null,
@@ -33,6 +35,7 @@ export function makeBridge() {
     clearInterval(watch)
     const server = listener
     client = listener = code = requested = paired = documentId = undefined
+    textFormatting = false
     server?.clients.forEach((ws) => ws.terminate())
     server?.close()
   }
@@ -92,6 +95,7 @@ export function makeBridge() {
           paired = route ? { fileId: route[1], pageId: route[2] } : undefined
           if (route && typeof msg.documentId === 'string' && /^[\w-]{1,128}$/.test(msg.documentId))
             documentId = msg.documentId
+          textFormatting = !!documentId && msg.textFormatting === true
           code = undefined
           client = ws
           deadline = Date.now() + 15 * 60_000
@@ -160,6 +164,7 @@ export function makeBridge() {
 export function registerBrowser(server, { standalone = false, reader } = {}) {
   const bridge = reader ?? makeBridge()
   const readback = reader ? null : textReadback()
+  const styleReadback = reader ? null : textReadback()
   const register = (name, description, inputSchema, run) =>
     server.registerTool(
       standalone && !['connect', 'disconnect', 'status'].includes(name) ? name : 'browser_' + name,
@@ -361,11 +366,89 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
         const doc = bridge.documentId?.()
         const result = await bridge.send(method, args)
         if (method === 'get_node_info' && args.nodeIds && doc) readback?.compare(doc, result)
+        if (method === 'get_node_info' && args.nodeIds && doc) styleReadback?.compare(doc, result)
         return result
       },
     )
   }
   if (reader) return reader
+  register(
+    'update_styles',
+    'Format one verified active text layer. Read get_selection first and check canFormatText. Use one property per call. Supports color #RRGGBB, fontWeight 400/700, fontStyle normal/italic, textDecoration none/underline/line-through. Clear the old decoration before switching. Check get_node_info.styleReadback after exiting the editor. Never retry ambiguous writes.',
+    {
+      fileId: id,
+      updates: z
+        .array(
+          z
+            .object({
+              nodeIds: z.array(nodeId).length(1),
+              styles: z
+                .object({
+                  color: z
+                    .string()
+                    .regex(/^#[0-9a-fA-F]{6}$/)
+                    .optional(),
+                  fontWeight: z
+                    .union([
+                      z.literal(400),
+                      z.literal(700),
+                      z.enum(['400', '700', 'normal', 'bold']),
+                    ])
+                    .optional(),
+                  fontStyle: z.enum(['normal', 'italic']).optional(),
+                  textDecoration: z.enum(['none', 'underline', 'line-through']).optional(),
+                })
+                .strict(),
+            })
+            .strict(),
+        )
+        .length(1),
+    },
+    async ({ fileId, updates }) => {
+      const {
+        nodeIds: [nodeId],
+        styles,
+      } = updates[0]
+      const keys = Object.keys(styles)
+      if (keys.length !== 1) throw Error('Specify one supported style at a time')
+      const property = keys[0]
+      const raw = String(styles[property])
+      const value =
+        property === 'color'
+          ? 'rgb(' +
+            raw
+              .slice(1)
+              .match(/../g)
+              .map((s) => parseInt(s, 16))
+              .join(', ') +
+            ')'
+          : property === 'fontWeight'
+            ? ({ normal: '400', bold: '700' }[raw] ?? raw)
+            : raw
+      const doc = bridge.documentId()
+      if (!doc || !bridge.status().textFormatting)
+        throw Error('Pair Paper Local extension 0.7.0 or newer before formatting')
+      const result = await bridge.send('update_styles', {
+        fileId,
+        nodeId,
+        useSelection: true,
+        property,
+        value,
+      })
+      if (
+        doc === bridge.documentId() &&
+        result.nodeId === nodeId &&
+        result.property === property &&
+        result.textStyles?.[property] === value &&
+        typeof result.text === 'string' &&
+        result.editorMatches &&
+        result.inputSeen &&
+        result.renderedNodeVerified
+      )
+        styleReadback.record(doc, result)
+      return result
+    },
+  )
   register(
     'set_text_content',
     'Replace one plain text layer after get_selection. For a verified node with a caret or full selection, pass fileId and one updates entry with that nodeId and plain HTML with br. Unmarked editors require full selection, revision and expected. Empty editors require allowEmpty. After reopening and pairing, inspect get_node_info for writeReadback.',

@@ -101,6 +101,21 @@ get_font_family_info 接受 fileId 和 familyNames 数组。families 记录页�
 
 即使新文档内容一致，也可能来自浏览器缓存。cloudSaveVerified 始终为 false。服务不会主动刷新页面或持续监听。
 
+### 修改文字样式
+
+扩展 0.7.0 起，browser_status 返回 textFormatting 为 true 表示扩展支持此操作。进入单个文字层，放置光标或全选正文。调用 get_selection 核对正文和 canFormatText。只有可验证、格式统一的文字层才允许修改。每次调用 update_styles 前都要重新读取选区。
+
+~~~json
+{
+  "fileId": "sample",
+  "updates": [{"nodeIds": ["row.b@a[2]"], "styles": {"fontWeight": 700}}]
+}
+~~~
+
+一次只能指定一个节点和一个属性。支持 color（六位十六进制）、fontWeight（400、700、normal、bold）、fontStyle（normal、italic）和 textDecoration（none、underline、line-through）。切换下划线和删除线前需先清除原装饰。需同时改字和改样式时，先改字。set_text_content 会拒绝带格式的编辑框。
+
+服务通过浏览器原生格式命令编辑，检查输入事件、正文和每段文字的实际格式。get_computed_styles 和 get_node_info 的 textStyles 汇总文字样式，mixed 表示各段不一致。退出编辑后，get_node_info 的 styleReadback 会同时比较正文和这四项样式。重新加载、配对后可以再次核对。这个功能在离线测试页验证过，仍需在可编辑的 Paper 文件中验证保存和同步。
+
 ### 无法匹配画布节点时
 
 - renderedNodeVerified 为 false 时，先全选正文再调用 browser_get_selection，使用返回的临时 nodeId 和 revision。不能使用查询到的画布 ID 代替临时引用。以下使用默认服务的工具名。

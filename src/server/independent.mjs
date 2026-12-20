@@ -11,7 +11,7 @@ import { desktopSnapshots, paperFile } from '../desktop/desktop-snapshots.mjs'
 export async function serve(local, instructions, bridge, assetRequests = () => 0, windowsText) {
   const snapshots = desktopSnapshots(local)
   const [a, b] = InMemoryTransport.createLinkedPair()
-  const client = new Client({ name: 'independent-tools', version: '3.3.0' })
+  const client = new Client({ name: 'independent-tools', version: '3.4.0' })
   await local.connect(a)
   await client.connect(b)
   let tools = (await client.listTools()).tools.map(snapshots.describe)
@@ -24,7 +24,7 @@ export async function serve(local, instructions, bridge, assetRequests = () => 0
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   }
   const router = new Server(
-    { name: 'paper-local', version: '3.3.0' },
+    { name: 'paper-local', version: '3.4.0' },
     {
       capabilities: { tools: {} },
       instructions:

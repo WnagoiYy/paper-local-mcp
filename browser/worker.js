@@ -56,6 +56,7 @@ async function connect(code) {
           type: 'pair',
           path,
           documentId: document.documentId,
+          textFormatting: true,
           code: parts[2].toLowerCase(),
         }),
       )
@@ -96,6 +97,7 @@ async function connect(code) {
             'get_node_info',
             'get_computed_styles',
             'set_text_content',
+            'update_styles',
           ].includes(msg.method)
         )
           return close()

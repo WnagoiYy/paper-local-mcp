@@ -81,7 +81,11 @@ test(
     )
     try {
       const names = (await c.listTools()).tools.map((t) => t.name)
-      assert.ok(!names.includes('browser_connect') && !names.includes('set_text_content'))
+      assert.ok(
+        !names.includes('browser_connect') &&
+          !names.includes('set_text_content') &&
+          !names.includes('update_styles'),
+      )
       const call = (name, a = {}) => invoke(c, name, { fileId, pageId, ...a })
       const info = await call('get_basic_info')
       assert.ok(info.hierarchyAvailable && info.observedNodeCount > 0)

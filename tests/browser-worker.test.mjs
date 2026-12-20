@@ -70,12 +70,12 @@ test(
         body: `<main id="root"><div data-node-id="card"><div data-node-id="row.b@a[2]" data-text-color-fill ${reopenedTitle ? '' : 'contenteditable="true"'}>${reopenedTitle ?? '旧标题'}</div></div></main>`,
       }),
     )
-    await page.goto(tab.url)
-    await page.evaluate(() => {
+    await page.addInitScript(() => {
       globalThis.used = []
       for (const type of ['copy', 'cut', 'paste'])
         document.addEventListener(type, () => used.push(type))
     })
+    await page.goto(tab.url)
     const select = () =>
       page.evaluate(() => {
         const el = document.querySelector('[contenteditable=true]')
@@ -142,6 +142,7 @@ test(
       const status = await popup({ type: 'connect', code })
       assert.equal(status.connected, true, status.error)
       assert.equal((await call('browser_status')).pageId, pageId)
+      assert.equal((await call('browser_status')).textFormatting, true)
     }
     await pair()
     await page.evaluate(() => {
@@ -191,6 +192,61 @@ test(
     const [leaf] = (await call('get_children', { fileId, nodeIds: ['card'] })).parents[0].children
     const write = (nodeId = leaf.id) =>
       call('set_text_content', { fileId, updates: [{ nodeId, html: '新标题 🌄' }] })
+    const format = (styles, id = leaf.id) =>
+      call('update_styles', { fileId, updates: [{ nodeIds: [id], styles }] })
+    await select()
+    await assert.rejects(format({ fontWeight: 700 }), /selection changed/)
+    assert.equal((await call('get_selection')).canFormatText, true)
+    await assert.rejects(format({ fontWeight: 700 }, 'card'), /selection changed/)
+    await assert.rejects(format({ fontWeight: 700, fontStyle: 'italic' }), /one supported style/)
+    await assert.rejects(format({ width: '2px' }))
+    await assert.rejects(format({ color: 'url(https://example.com)' }))
+    await page.evaluate(() => {
+      const editor = document.querySelector('[contenteditable]')
+      editor.innerHTML = '<b>旧</b>标题'
+    })
+    await select()
+    const mixed = await call('get_selection')
+    assert.equal(mixed.textStyles.fontWeight, 'mixed')
+    assert.equal(mixed.canFormatText, false)
+    await assert.rejects(format({ fontWeight: 700 }), /unchanged verified/)
+    await page.evaluate(() => (document.querySelector('[contenteditable]').textContent = '旧标题'))
+    await select()
+    await call('get_selection')
+    await page.evaluate(
+      () => (document.querySelector('[contenteditable]').style.fontWeight = '700'),
+    )
+    await assert.rejects(format({ fontWeight: 700 }), /unchanged verified/)
+    await page.evaluate(() => (document.querySelector('[contenteditable]').style.fontWeight = ''))
+    for (const styles of [
+      { fontWeight: 700 },
+      { fontWeight: 400 },
+      { fontStyle: 'italic' },
+      { fontStyle: 'normal' },
+      { textDecoration: 'underline' },
+      { textDecoration: 'none' },
+      { textDecoration: 'line-through' },
+      { textDecoration: 'none' },
+    ]) {
+      await select()
+      const seen = await call('get_selection')
+      assert.ok(seen.canFormatText, JSON.stringify(seen))
+      const result = await format(styles)
+      assert.ok(result.editorMatches, JSON.stringify(result))
+      assert.equal(result.text, '旧标题')
+      const prop = Object.keys(styles)[0]
+      assert.equal(result.textStyles[prop], String(styles[prop]))
+      await assert.rejects(format(styles), /selection changed/)
+    }
+    await page.evaluate(() =>
+      document.querySelector('[contenteditable]').removeAttribute('contenteditable'),
+    )
+    const readStyle = async () =>
+      (await call('get_node_info', { fileId, nodeIds: [leaf.id] })).nodes[0].styleReadback
+    assert.equal((await readStyle()).matches, true)
+    await page.evaluate(() =>
+      document.querySelector('[data-text-color-fill]').setAttribute('contenteditable', 'true'),
+    )
     await select()
     await assert.rejects(write(), /selection changed/)
     const current = await call('get_selection', { fileId })
@@ -224,6 +280,8 @@ test(
       getSelection().setBaseAndExtent(node, 0, node, 1)
     })
     assert.equal((await call('get_selection')).wholeLayerUpdateAvailable, false)
+    await assert.rejects(format({ fontStyle: 'italic' }), /entire text/)
+    await call('get_selection')
     await assert.rejects(write(), /entire text/)
     const caret = (offset) =>
       page.evaluate(
@@ -308,6 +366,7 @@ test(
     assert.equal(selected.readOnly, true)
     assert.deepEqual(selected.nodeIds, ['card', leaf.id])
     assert.equal(selected.revision, undefined)
+    await assert.rejects(format({ fontStyle: 'italic' }), /visible canvas/)
     await assert.rejects(write(), /visible canvas/)
     await page.evaluate(() => (document.querySelector('[data-node-id=card]').hidden = true))
     assert.equal((await call('get_selection')).selectionVerified, false)
@@ -317,11 +376,38 @@ test(
     onUpdate(tab.id, { status: 'loading' })
     assert.equal((await popup({ type: 'status' })).connected, false)
     await call('browser_disconnect')
+    reopenedTitle = undefined
+    documentId += 'c'
+    await page.reload()
+    await pair()
+    await select()
+    await caret(1)
+    await call('get_selection')
+    const color = await format({ color: '#AB1c3D' })
+    assert.ok(color.editorMatches, JSON.stringify(color))
+    assert.equal(color.textStyles.color, 'rgb(171, 28, 61)')
+    await select()
+    assert.equal((await call('get_selection')).canFormatText, true)
+    assert.equal((await format({ color: '#ab1c3d' })).changed, false)
+    assert.deepEqual(await page.evaluate(() => used), [])
+    await call('browser_disconnect')
+    await popup({ type: 'disconnect' })
     for (const title of ['新标题 🌄', '旧标题']) {
       reopenedTitle = title
       documentId += 'x'
       await page.reload()
       await pair()
+      if (title === '旧标题') {
+        assert.deepEqual(await readStyle(), {
+          matches: false,
+          observation: 'new-document',
+          cloudSaveVerified: false,
+        })
+        await page.evaluate(
+          () => (document.querySelector('[data-text-color-fill]').style.color = '#ab1c3d'),
+        )
+        assert.equal((await readStyle()).matches, true)
+      }
       assert.deepEqual(await verify(), {
         matches: title === '新标题 🌄',
         observation: 'new-document',
