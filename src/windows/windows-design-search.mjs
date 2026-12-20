@@ -95,7 +95,10 @@ export function inspectorExtras(rows, fields = {}) {
   const flex = sections('Text', 'Flex')
   const buttons = (list, name) => list.filter((r) => r.role === 'Button' && r.name === name)
   const clip = rows.filter((r) => r.role === 'CheckBox' && /^Clip content(?:\s|$)/.test(r.name))
-  if (clip.length === 1 && typeof clip[0].toggled === 'boolean') props.clipContent = clip[0].toggled
+  if (clip.length === 1 && typeof clip[0].toggled === 'boolean') {
+    props.clipContent = clip[0].toggled
+    fields.overflow = clip[0]
+  }
   const blending = sections('Text', 'Blending')
   const modes = blending.filter((r) => r.role === 'Button' && r.name)
   if (modes.length === 1 && boxes(blending).length === 1 && boxes(blending)[0].name === 'Opacity') {
@@ -108,6 +111,10 @@ export function inspectorExtras(rows, fields = {}) {
     if (row.length === 1 && column.length === 1) {
       if (row[0].toggled === true && column[0].toggled === false) props.flexDirection = 'row'
       if (row[0].toggled === false && column[0].toggled === true) props.flexDirection = 'column'
+      if (props.flexDirection) {
+        fields.flexRow = row[0]
+        fields.flexColumn = column[0]
+      }
     }
   }
   const spacing = boxes(flex)

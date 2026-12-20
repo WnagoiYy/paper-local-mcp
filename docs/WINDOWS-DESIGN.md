@@ -135,6 +135,10 @@ find_nodes 的 namePattern 用 * 匹配可见图层名。结果最多返回 100 
 
 在 `--allow-styles` 中，update_styles 支持用 left、top 设置面板的 X、Y。坐标允许 -100000 到 100000 像素，最多六位小数。需要同时识别连续的 X、Y 输入组。坐标沿用面板的参考系，嵌套图层可能相对父级定位。此操作不会改变父级或图层顺序。
 
+现有 Flex 容器可用 `flexDirection` 设置 `row` 或 `column`。用 `overflow: "hidden"` 开启 Clip content，`overflow: "visible"` 关闭。只有客户端报告明确的开关状态时才允许操作。已达到目标状态时不重复切换。若修改方向引起其他面板字段变化，服务会停止并提示核对，已执行的操作可能保留。
+
+真实 Paper 选区已验证只读预览 `{"previewStyles":{"flexDirection":"column","overflow":"hidden"}}`。独立进程的 WPF 测试窗口已验证切换、重复拒绝和恢复。尚未验证实际 Paper 文件的布局修改与保存。
+
 坐标修改通过面板回读后，可查看 `completed[].positionEvidence`。服务对照修改前后的画布原点、缩放、元素层级和同一候选根的屏幕位移。只有位移方向、幅度和另一轴位置均符合预期时才返回 `single-match`。若输入框已变但没有测出位移，会返回 `no-measurable-change`。这些观测不能确认永久节点身份或保存状态。
 
 运行 `npm run test:windows-controls` 可验证原生写入。独立 WPF 测试进程创建三个输入框，测试通过与桌面适配器相同的字段解析和写入代码修改 Y 坐标，再从控件所属进程核对并恢复原值。另有五项拒绝测试，覆盖错选控件、超时、只读、最终检查失败及原值过期。测试窗口不连接 Paper，无法验证 Paper 是否接受修改。

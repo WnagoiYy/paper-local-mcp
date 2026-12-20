@@ -138,7 +138,10 @@ internal static class Program
                 {
                     value = raw;
                 }
-                if (value != null && c.IsEnabled && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false)
+                var toggle = (role == "Button" && name is "Flex row" or "Flex column" ||
+                    role == "CheckBox" && Regex.IsMatch(name, @"\AClip content(?:\s|\z)")) &&
+                    e.GetCachedPropertyValue(TogglePattern.ToggleStateProperty, true) is ToggleState.On or ToggleState.Off;
+                if (c.IsEnabled && (toggle || value != null && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false))
                 {
                     targets.Add(key, e);
                     writable = !background;

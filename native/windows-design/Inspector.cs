@@ -18,6 +18,12 @@ internal static class Inspector
             try { targets[name] = Resolve(rows, name, name == "Fill" ? "000000" : "1").Key; }
             catch (InvalidOperationException) { /* Missing or ambiguous control. */ }
         }
+        foreach (var (key, field, value) in new[] { ("FlexRow","FlexDirection","row"),
+            ("FlexColumn","FlexDirection","column"), ("Overflow","Overflow","hidden") })
+        {
+            try { targets[key] = Resolve(rows, field, value).Key; }
+            catch (InvalidOperationException) { }
+        }
         return targets;
     }
     static bool Numeric(Row row) => Regex.IsMatch(row.Value ?? "", @"\A[0-9]+(?:\.[0-9]+)?\z");
@@ -26,7 +32,7 @@ internal static class Inspector
         int end = rows.FindIndex(r => r.Role == "Button" && r.Name is "What’s new" or "What's new");
         Require(end > 0);
         var controls = rows.Skip(end + 1).ToArray();
-        Row[] Section(string role, string name)
+        Row[] Section(string role, string name, bool all = false)
         {
             var header = controls.Single(r => r.Role == role && r.Name == name);
             var body = controls.Skip(Array.IndexOf(controls, header) + 1)
@@ -34,11 +40,24 @@ internal static class Inspector
                     && !(r.Role == "Button" && r.Name == "Font style")).ToArray();
             Require(body.Length <= 60);
             if (name == "Flex") Require(body.Any(r => r.Role == "Button" && r.Name == "Remove flex"));
-            return body.Where(r => r.Role == "ComboBox").ToArray();
+            return all ? body : body.Where(r => r.Role == "ComboBox").ToArray();
         }
         Row target;
         switch (field)
         {
+            case "FlexDirection":
+                Require(value is "row" or "column");
+                var layout = Section("Text", "Flex", true);
+                var row = layout.Single(r => r.Role == "Button" && r.Name == "Flex row");
+                var column = layout.Single(r => r.Role == "Button" && r.Name == "Flex column");
+                Require(row.Toggled.HasValue && column.Toggled.HasValue && row.Toggled != column.Toggled);
+                target = value == "row" ? row : column;
+                break;
+            case "Overflow":
+                Require(value is "hidden" or "visible");
+                target = controls.Single(r => r.Role == "CheckBox" && Regex.IsMatch(r.Name, @"\AClip content(?:\s|\z)"));
+                Require(target.Toggled.HasValue);
+                break;
             case "X":
             case "Y":
                 Row Axis(string label)
@@ -87,6 +106,7 @@ internal static class Inspector
             default: throw new InvalidOperationException();
         }
         Require(target.Writable && rows.Count(r => r.Key == target.Key) == 1);
+        if (field is "FlexDirection" or "Overflow") return target;
         if (field is "X" or "Y")
         {
             Require(Regex.IsMatch(value, @"\A-?[0-9]{1,6}(?:\.[0-9]{1,6})?\z"));

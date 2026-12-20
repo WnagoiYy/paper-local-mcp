@@ -65,7 +65,10 @@ async function open(t, options = {}) {
       if (req.op === 'inspect') return structuredClone(state)
       sent.push(req)
       if (options.lost) throw Error('lost')
-      if (!options.noop) {
+      if (options.toggle) {
+        options.toggle(req, state)
+        state.stamp = String(sent.length).repeat(64)
+      } else if (!options.noop) {
         const target =
           options.controls?.[req.field] ?? state.view.rows.find((r) => r.name === req.field)
         target.value = req.value
@@ -452,6 +455,46 @@ test('one session can switch between selected styles and Unicode text, invalidat
 function extra(role, name, value = null, selected = false) {
   return { role, name, value, key: crypto.randomUUID(), writable: false, selected }
 }
+test('Flex and overflow send only necessary toggles and verify both direction buttons', async (t) => {
+  const row = { ...extra('Button', 'Flex row'), writable: true, toggled: true }
+  const col = { ...extra('Button', 'Flex column'), writable: true, toggled: false }
+  const clip = { ...extra('CheckBox', 'Clip content Alt+C'), writable: true, toggled: false }
+  const inspector = [extra('Text', 'Flex'), extra('Button', 'Remove flex'), row, col, clip]
+  const { update, sent } = await open(t, {
+    inspector,
+    toggle(req) {
+      if (req.field === 'Overflow') clip.toggled = !clip.toggled
+      if (req.field === 'FlexDirection') {
+        row.toggled = !row.toggled
+        col.toggled = !col.toggled
+      }
+    },
+  })
+  assert.equal((await update({ flexDirection: 'row', overflow: 'visible' })).inputSent, false)
+  assert.equal(
+    (await update({ flexDirection: 'column', overflow: 'hidden' }, true)).inputSent,
+    false,
+  )
+  await assert.rejects(update({ overflow: 'scroll' }))
+  assert.equal(sent.length, 0)
+  const changed = await update({ flexDirection: 'column', overflow: 'hidden' })
+  assert.equal(changed.verified, true)
+  assert.deepEqual(
+    changed.completed.map((x) => x.observed),
+    ['hidden', 'column'],
+  )
+  assert.equal(sent.length, 2)
+  const mixed = await open(t, {
+    inspector,
+    toggle() {
+      row.toggled = true
+    },
+  })
+  assert.equal((await mixed.update({ flexDirection: 'row' })).verified, false)
+  const ambiguous = await open(t, { inspector })
+  await assert.rejects(ambiguous.update({ flexDirection: 'column' }))
+  assert.equal(ambiguous.sent.length, 0)
+})
 test('coordinate patches require paired inspector fields and support signed CSS pixels', async (t) => {
   const X = { ...extra('Edit', '', '373'), writable: true }
   const Y = { ...extra('Edit', '', '-87'), writable: true }

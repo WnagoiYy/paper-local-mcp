@@ -27,6 +27,10 @@ export const styles = z
       ].map((k) => [k, scalar.optional()]),
     ),
   )
+  .extend({
+    flexDirection: z.enum(['row', 'column']).optional(),
+    overflow: z.enum(['hidden', 'visible']).optional(),
+  })
   .strict()
 const check = (ok, message) => {
   if (!ok) throw Error(message)
@@ -38,9 +42,35 @@ const matches = (property, raw) =>
       ? /^[a-f0-9]{6}$/i.test(raw)
       : /^\d+(\.\d+)?%?$/.test(raw) &&
         (!raw.endsWith('%') || ['opacity', 'fillOpacity'].includes(property))
+const controlName = (property, desired) =>
+  property === 'flexDirection' ? (desired === 'row' ? 'flexRow' : 'flexColumn') : property
+function observedValue(s, property) {
+  if (property === 'overflow')
+    return s.data.props.clipContent === undefined
+      ? undefined
+      : s.data.props.clipContent
+        ? 'hidden'
+        : 'visible'
+  return s.data.props[property]
+}
+function expectedRows(stage, property, field, observed) {
+  return stage.rows.map((r) => {
+    if (property === 'flexDirection') {
+      if (r.key === stage.fields.flexRow.key) return { ...r, toggled: observed === 'row' }
+      if (r.key === stage.fields.flexColumn.key) return { ...r, toggled: observed === 'column' }
+    }
+    if (r.key !== field.key) return r
+    return property === 'overflow'
+      ? { ...r, toggled: observed === 'hidden' }
+      : { ...r, value: observed }
+  })
+}
 export function stylePlan(s, ref, input, previewTargets) {
   const props = s.data.props
-  const fields = completePaint(toFields(input, !!props.fontSize), props.fillOpacity)
+  const { flexDirection, overflow, ...ordinary } = input
+  const fields = Object.keys(ordinary).length
+    ? completePaint(toFields(ordinary, !!props.fontSize), props.fillOpacity)
+    : []
   const changes = fields.map(({ property, value }) => {
     const field = s.fields[property]
     check(
@@ -63,8 +93,25 @@ export function stylePlan(s, ref, input, previewTargets) {
       unchanged: same(property, field.value, desired),
     }
   })
+  for (const [property, desired] of Object.entries({ overflow, flexDirection })) {
+    if (desired === undefined) continue
+    const key = controlName(property, desired)
+    const field = s.fields[key]
+    const before = observedValue(s, property)
+    check(
+      field &&
+        before !== undefined &&
+        (previewTargets
+          ? previewTargets[key[0].toUpperCase() + key.slice(1)] === field.key
+          : field.writable),
+      'Unavailable editable Design field: ' + property,
+    )
+    changes.push({ property, before, desired, unchanged: before === desired })
+  }
+  check(changes.length > 0, 'Provide at least one style')
   check(
-    new Set(changes.map((c) => s.fields[c.property].key)).size === changes.length,
+    new Set(changes.map((c) => s.fields[controlName(c.property, c.desired)].key)).size ===
+      changes.length,
     'Ambiguous inspector controls',
   )
   return {
@@ -88,9 +135,13 @@ export async function applyStyles({ s, ref, plan, send, inspect, now, refreshed 
       const { property, desired } = change
       pending = property
       check(now() < ref.deadline, 'Review expired')
-      const field = stage.fields[property]
+      const key = controlName(property, desired)
+      const field = stage.fields[key]
+      const toggle = property === 'overflow' || property === 'flexDirection'
       check(
-        field?.writable && field.key === s.fields[property].key && field.value === change.before,
+        field?.writable &&
+          field.key === s.fields[key].key &&
+          observedValue(stage, property) === change.before,
         'Inspector changed',
       )
       const response = await send({
@@ -104,17 +155,17 @@ export async function applyStyles({ s, ref, plan, send, inspect, now, refreshed 
       inputSent = true
       const after = await inspect()
       check(
-        after.identity === s.identity && after.fields[property]?.key === field.key,
+        after.identity === s.identity && after.fields[key]?.key === field.key,
         'Inspector changed',
       )
-      const observed = after.data.props[property]
+      const observed = observedValue(after, property)
       check(
         typeof observed === 'string' &&
-          matches(property, observed) &&
+          (toggle || matches(property, observed)) &&
           same(property, observed, desired),
         'Value not confirmed',
       )
-      const expected = stage.rows.map((r) => (r.key === field.key ? { ...r, value: observed } : r))
+      const expected = expectedRows(stage, property, field, observed)
       check(isDeepStrictEqual(expected, after.rows), 'Other controls changed')
       completed.push({
         ...change,
@@ -137,7 +188,7 @@ export async function applyStyles({ s, ref, plan, send, inspect, now, refreshed 
       inputSent,
       verified: true,
       ...(stage.eligible && stage.focus === s.focus && { selection: refreshed(stage) }),
-      ...(plan.property && { observed: stage.data.props[plan.property] }),
+      ...(plan.property && { observed: observedValue(stage, plan.property) }),
     }
   } catch (e) {
     return {

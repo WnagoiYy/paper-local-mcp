@@ -716,7 +716,7 @@ export function designServer(
   if (writable)
     tool(
       'update_styles',
-      'Update one selected layer with left/top inspector coordinates, dimensions, opacity, solid paint, typography, radius or Flex spacing. Preview with prepareOnly. Partial changes can remain. After a verified write use selection.nodeIds for the next read or edit when returned.',
+      'Update one selected layer with left/top inspector coordinates, dimensions, opacity, solid paint, typography, radius, Flex spacing, flexDirection (row/column) or overflow (hidden/visible). Preview with prepareOnly. Partial changes can remain. After a verified write use selection.nodeIds for the next read or edit when returned.',
       {
         fileId,
         updates: z.array(z.object({ nodeIds, styles }).strict()).length(1),
