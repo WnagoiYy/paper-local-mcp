@@ -57,6 +57,7 @@ async function connect(code) {
           path,
           documentId: document.documentId,
           textFormatting: true,
+          combinedFormatting: true,
           code: parts[2].toLowerCase(),
         }),
       )

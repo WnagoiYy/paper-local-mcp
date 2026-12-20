@@ -19,6 +19,7 @@ export function textReadback(now = Date.now) {
         documentId,
         expected: digest(result.text),
         styles: result.textStyles,
+        inline: result.textStyles && result.inlineStyles,
         until: now() + 900000,
       })
     },
@@ -42,6 +43,7 @@ export function textReadback(now = Date.now) {
                 : 'new-document',
           matches: available
             ? digest(node.textContent) === item.expected &&
+              (!item.inline || JSON.stringify(item.inline) === JSON.stringify(node.inlineStyles)) &&
               (!item.styles ||
                 Object.entries(item.styles).every(([k, v]) => node.textStyles[k] === v))
             : null,

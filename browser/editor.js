@@ -30,7 +30,14 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
     throw Error('Wrong file')
   if (args.pageId !== undefined && args.pageId !== page.pageId) throw Error('Wrong page')
   // Inline formatting can differ from the marked wrapper's own computed style.
-  function textStyles(layer) {
+  function appendRun(list, content, style) {
+    const length = content.replace(/\n/g, '').length
+    if (!length) return
+    if (list.length && JSON.stringify(list.at(-1).style) === JSON.stringify(style))
+      list.at(-1).length += length
+    else list.push({ length, style: { ...style } })
+  }
+  function textStyles(layer, detail) {
     const walk = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT)
     let result,
       count = 0
@@ -49,10 +56,16 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
         fontStyle: css.fontStyle,
         textDecoration: [...lines].sort().join(' ') || 'none',
       }
+      if (detail) appendRun(detail, node.data, run)
       if (!result) result = run
       else for (const k of Object.keys(run)) if (result[k] !== run[k]) result[k] = 'mixed'
     }
     return result
+  }
+  function describeRuns(layer) {
+    const inlineStyles = []
+    const styles = textStyles(layer, inlineStyles)
+    return { textStyles: styles, ...(styles && inlineStyles.length <= 64 && { inlineStyles }) }
   }
   if (
     [
@@ -495,7 +508,7 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
               r.el.isContentEditable ||
               !!r.el.querySelector('[contenteditable]:not([contenteditable=false])'),
             textContent: text?.slice(0, 16384),
-            ...(text !== undefined && { textStyles: textStyles(r.el) }),
+            ...(text !== undefined && describeRuns(r.el)),
             textTruncated: (text?.length ?? 0) > 16384,
           }
         }),
@@ -608,11 +621,10 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
   if (text.length > 16384) throw Error('This text layer exceeds the supported size')
   const selected = selection.toString().replace(/\r\n?/g, '\n')
   const runs = textStyles(el)
-  const formatSafe =
+  const safeMarkup =
     !!renderedId &&
     !!text.trim() &&
     !!runs &&
-    !Object.values(runs).includes('mixed') &&
     el.contentEditable !== 'plaintext-only' &&
     [...el.querySelectorAll('*')].every(
       (n) =>
@@ -624,13 +636,28 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
         getComputedStyle(n).display !== 'none' &&
         getComputedStyle(n).visibility === 'visible',
     )
+  const formatSafe = safeMarkup && !Object.values(runs).includes('mixed')
+  const baseStyles = {
+    color: cs.webkitTextFillColor || cs.color,
+    fontWeight: cs.fontWeight,
+    fontStyle: cs.fontStyle,
+    textDecoration: cs.textDecorationLine,
+  }
+  const uniform =
+    formatSafe && !el.querySelector('div,span') && (selection.isCollapsed || selected === text)
   const snapshot = {
     ...page,
     nodeId,
     nodeIds: renderedId ? [renderedId] : [],
     renderedNodeVerified: !!renderedId,
     wholeLayerUpdateAvailable:
-      !!renderedId && plainEditor() && !!text && (selection.isCollapsed || selected === text),
+      !!renderedId &&
+      (plainEditor() || uniform) &&
+      !!text &&
+      (selection.isCollapsed || selected === text),
+    canCombineStyles: uniform,
+    canReplaceInline:
+      safeMarkup && !el.querySelector('div,span') && (selection.isCollapsed || selected === text),
     text,
     selected,
     plainEditor: plainEditor(),
@@ -654,7 +681,8 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
       revision,
       selected,
       markup: plainEditor() ? el.innerHTML : null,
-      formatMarkup: formatSafe ? el.innerHTML : null,
+      formatMarkup: safeMarkup ? el.innerHTML : null,
+      baseStyles,
       runs,
       range: selection.getRangeAt(0).cloneRange(),
       expires: Date.now() + 45000,
@@ -701,49 +729,128 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
   const expand = implicit && live.collapsed && !!text && !selected
   if (!empty && !expand && (!selected || selected !== text || live.collapsed))
     throw Error('Select the entire text of one layer before writing')
-  let command = 'insertText'
-  if (formatting) {
+  // Construct an inert fragment from literal text and fixed inline tags. Never
+  // pass markup provided by a client or copied from a page to insertHTML.
+  function compose(content, desired) {
+    const box = document.createElement('div')
+    let parent = box
+    function wrap(tag) {
+      const next = document.createElement(tag)
+      parent.append(next)
+      parent = next
+    }
+    for (const [key, value] of Object.entries(desired)) {
+      if (!Object.hasOwn(baseStyles, key)) throw Error('Unsupported text property')
+      if (value === baseStyles[key]) continue
+      if (
+        key === 'color' &&
+        /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(value) &&
+        value.match(/\d+/g).every((n) => Number(n) <= 255)
+      ) {
+        wrap('font')
+        parent.setAttribute(
+          'color',
+          '#' +
+            value
+              .match(/\d+/g)
+              .map((n) => Number(n).toString(16).padStart(2, '0'))
+              .join(''),
+        )
+      } else if (key === 'fontWeight' && value === '700' && baseStyles.fontWeight === '400')
+        wrap('b')
+      else if (key === 'fontStyle' && value === 'italic' && baseStyles.fontStyle === 'normal')
+        wrap('i')
+      else if (
+        key === 'textDecoration' &&
+        baseStyles.textDecoration === 'none' &&
+        ['underline', 'line-through'].includes(value)
+      )
+        wrap(value === 'underline' ? 'u' : 's')
+      else throw Error('Cannot reproduce this inherited style. No change made.')
+    }
+    for (const [index, line] of content.split('\n').entries()) {
+      if (index) parent.append(document.createElement('br'))
+      parent.append(document.createTextNode(line))
+    }
+    return box.innerHTML
+  }
+  let command = 'insertText',
+    fragment
+  const rich = !formatting && args.parts !== undefined
+  const expectedInline = []
+  const preserve = !rich && !formatting && implicit && !plainEditor() && uniform
+  const combined = formatting && args.styles !== undefined
+  const desired = formatting
+    ? { ...runs, ...(combined ? args.styles : { [args.property]: args.value }) }
+    : runs
+  if (formatting || preserve || rich) {
     if (
       !implicit ||
-      !formatSafe ||
+      !(rich ? snapshot.canReplaceInline : formatSafe) ||
+      JSON.stringify(old.baseStyles) !== JSON.stringify(baseStyles) ||
       old.formatMarkup !== el.innerHTML ||
       JSON.stringify(old.runs) !== JSON.stringify(runs)
     )
       throw Error('Read an unchanged verified text layer with supported formatting first')
-    const { property, value } = args
-    const current = runs[property]
-    if (
-      property === 'color' &&
-      /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(value) &&
-      value.match(/\d+/g).every((n) => Number(n) <= 255)
-    )
-      command = 'foreColor'
-    else if (
-      property === 'fontWeight' &&
-      ['400', '700'].includes(value) &&
-      ['400', '700'].includes(current)
-    )
-      command = 'bold'
-    else if (
-      property === 'fontStyle' &&
-      ['normal', 'italic'].includes(value) &&
-      ['normal', 'italic'].includes(current)
-    )
-      command = 'italic'
-    else if (
-      property === 'textDecoration' &&
-      ['none', 'underline', 'line-through'].includes(value) &&
-      ['none', 'underline', 'line-through'].includes(current) &&
-      (value === current || value === 'none' || current === 'none')
-    )
-      command = (value === 'none' ? current : value) === 'underline' ? 'underline' : 'strikeThrough'
-    else throw Error('Unsupported or mixed text style. No change made.')
-    if (value === current)
-      return { ...page, nodeId, changed: false, editorMatches: true, textStyles: runs, text }
+    if (rich) {
+      if (
+        !Array.isArray(args.parts) ||
+        args.parts.length > 64 ||
+        args.parts.map((p) => p.text).join('') !== args.text
+      )
+        throw Error('Invalid inline text')
+      command = 'insertHTML'
+      fragment = args.parts
+        .map((p) => {
+          const style = { ...baseStyles, ...p.styles }
+          appendRun(expectedInline, p.text, style)
+          return compose(p.text, style)
+        })
+        .join('')
+    } else if (combined || preserve) {
+      if (!uniform) throw Error('Use a verified text layer with uniform inline formatting')
+      if (combined && Object.keys(desired).every((k) => desired[k] === runs[k]))
+        return { ...page, nodeId, changed: false, editorMatches: true, textStyles: runs, text }
+      command = 'insertHTML'
+      fragment = compose(formatting ? text : args.text, desired)
+    } else {
+      const { property, value } = args
+      const current = runs[property]
+      if (
+        property === 'color' &&
+        /^rgb\(\d{1,3}, \d{1,3}, \d{1,3}\)$/.test(value) &&
+        value.match(/\d+/g).every((n) => Number(n) <= 255)
+      )
+        command = 'foreColor'
+      else if (
+        property === 'fontWeight' &&
+        ['400', '700'].includes(value) &&
+        ['400', '700'].includes(current)
+      )
+        command = 'bold'
+      else if (
+        property === 'fontStyle' &&
+        ['normal', 'italic'].includes(value) &&
+        ['normal', 'italic'].includes(current)
+      )
+        command = 'italic'
+      else if (
+        property === 'textDecoration' &&
+        ['none', 'underline', 'line-through'].includes(value) &&
+        ['none', 'underline', 'line-through'].includes(current) &&
+        (value === current || value === 'none' || current === 'none')
+      )
+        command =
+          (value === 'none' ? current : value) === 'underline' ? 'underline' : 'strikeThrough'
+      else throw Error('Unsupported or mixed text style. No change made.')
+      if (value === current)
+        return { ...page, nodeId, changed: false, editorMatches: true, textStyles: runs, text }
+    }
     if (!document.queryCommandSupported(command)) throw Error('Unsupported formatting command')
   } else if (!plainEditor() || old.markup !== el.innerHTML)
     throw Error('Use an unchanged plain text editor without styled or embedded content')
-  if (args.text === text) return { ...page, changed: false, editorMatches: true, nodeId, text }
+  if (!rich && args.text === text)
+    return { ...page, changed: false, editorMatches: true, nodeId, text }
   if (expand) {
     const all = document.createRange()
     all.selectNodeContents(el)
@@ -761,11 +868,13 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
   const record = (e) => {
     if (
       e.target === el &&
-      (formatting
-        ? command === 'foreColor'
-          ? e.isTrusted && ['', 'formatFontColor'].includes(e.inputType)
-          : e.inputType.toLowerCase() === 'format' + command.toLowerCase()
-        : ['insertText', 'insertParagraph', 'insertLineBreak'].includes(e.inputType))
+      (command === 'insertHTML'
+        ? e.isTrusted && ['', 'insertText', 'insertReplacementText'].includes(e.inputType)
+        : formatting
+          ? command === 'foreColor'
+            ? e.isTrusted && ['', 'formatFontColor'].includes(e.inputType)
+            : e.inputType.toLowerCase() === 'format' + command.toLowerCase()
+          : ['insertText', 'insertParagraph', 'insertLineBreak'].includes(e.inputType))
     )
       inputSeen = true
   }
@@ -775,7 +884,7 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
     accepted = document.execCommand(
       command,
       false,
-      command === 'foreColor' ? args.value : formatting ? undefined : args.text,
+      fragment ?? (command === 'foreColor' ? args.value : formatting ? undefined : args.text),
     )
   } finally {
     el.removeEventListener('input', record, true)
@@ -783,20 +892,25 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
   await new Promise((resolve) => setTimeout(resolve, 180))
   checkPage()
   const actual = el.isConnected ? visible() : null
-  const after = formatting && el.isConnected ? textStyles(el) : undefined
+  const inlineStyles = []
+  const after =
+    (formatting || preserve || rich) && el.isConnected ? textStyles(el, inlineStyles) : undefined
   const editorMatches =
     !!accepted &&
     inputSeen &&
     actual === (formatting ? text : args.text) &&
     renderedTarget() === renderedId &&
-    (!formatting ||
-      (!!after &&
-        Object.keys(runs).every((k) => after[k] === (k === args.property ? args.value : runs[k]))))
+    (!rich || (!!after && JSON.stringify(expectedInline) === JSON.stringify(inlineStyles))) &&
+    (!(formatting || preserve) ||
+      (!!after && Object.keys(desired).every((k) => after[k] === desired[k])))
   return {
     ...page,
     nodeId,
     inputSeen,
     ...(formatting && { textStyles: after, property: args.property }),
+    ...(combined && { properties: Object.keys(args.styles) }),
+    ...(rich && { textStyles: after, inlineStyles }),
+    ...(preserve && { textStyles: after, preservedStyles: editorMatches }),
     renderedNodeVerified: !!renderedId,
     editorMatches,
     text: actual,

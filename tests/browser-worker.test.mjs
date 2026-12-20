@@ -198,7 +198,7 @@ test(
     await assert.rejects(format({ fontWeight: 700 }), /selection changed/)
     assert.equal((await call('get_selection')).canFormatText, true)
     await assert.rejects(format({ fontWeight: 700 }, 'card'), /selection changed/)
-    await assert.rejects(format({ fontWeight: 700, fontStyle: 'italic' }), /one supported style/)
+    await assert.rejects(format({}), /at least one supported style/)
     await assert.rejects(format({ width: '2px' }))
     await assert.rejects(format({ color: 'url(https://example.com)' }))
     await page.evaluate(() => {
@@ -416,5 +416,62 @@ test(
       await call('browser_disconnect')
       await popup({ type: 'disconnect' })
     }
+    reopenedTitle = undefined
+    documentId += 'batch'
+    await page.reload()
+    await pair()
+    await select()
+    assert.equal((await call('get_selection')).canCombineStyles, true)
+    const batch = {
+      fontWeight: 'bold',
+      fontStyle: 'italic',
+      color: '#ab1c3d',
+      textDecoration: 'underline',
+    }
+    const expected = { ...batch, fontWeight: '700', color: 'rgb(171, 28, 61)' }
+    const formatted = await format(batch)
+    assert.ok(formatted.editorMatches, JSON.stringify(formatted))
+    assert.deepEqual(formatted.textStyles, expected)
+    assert.equal(await page.evaluate(() => document.execCommand('undo')), true)
+    await select()
+    const undone = await call('get_selection')
+    assert.equal(undone.plainEditor, true)
+    assert.equal(undone.text, '旧标题')
+    assert.equal((await format(batch)).editorMatches, true)
+    await select()
+    assert.equal((await call('get_selection')).wholeLayerUpdateAvailable, true)
+    const edited = await call('set_text_content', {
+      fileId,
+      updates: [{ nodeId: leaf.id, html: '&lt;img src=x&gt; &amp; 标题<br>第二行 🌄' }],
+    })
+    assert.equal(edited.preservedStyles, true, JSON.stringify(edited))
+    assert.equal(edited.text, '<img src=x> & 标题\n第二行 🌄')
+    assert.deepEqual(edited.textStyles, expected)
+    assert.equal(await page.evaluate(() => document.querySelectorAll('img').length), 0)
+    await select()
+    const currentRich = await call('get_selection')
+    assert.equal(currentRich.canReplaceInline, true)
+    const replaceInline = (html) =>
+      call('set_text_content', { fileId, updates: [{ nodeId: leaf.id, html }] })
+    await assert.rejects(replaceInline('<span style="color:url(x)">bad</span>'))
+    const rich = await replaceInline(
+      '价格 <span style="font-weight:700;color:#ff0000">¥99</span><br><i>有效</i>',
+    )
+    assert.ok(rich.editorMatches, JSON.stringify(rich))
+    assert.equal(rich.text, '价格 ¥99\n有效')
+    assert.equal(rich.inlineStyles.length, 3)
+    assert.equal(rich.inlineStyles[1].style.color, 'rgb(255, 0, 0)')
+    assert.equal(rich.inlineStyles[2].style.fontStyle, 'italic')
+    await page.evaluate(() =>
+      document.querySelector('[contenteditable]').removeAttribute('contenteditable'),
+    )
+    assert.equal((await readStyle()).matches, true)
+    assert.equal((await verify()).matches, true)
+    await page.evaluate(() => document.querySelector('font').setAttribute('color', '#0000ff'))
+    assert.equal((await readStyle()).matches, false)
+    assert.equal((await verify()).matches, true)
+    assert.deepEqual(await page.evaluate(() => used), [])
+    await call('browser_disconnect')
+    await popup({ type: 'disconnect' })
   },
 )

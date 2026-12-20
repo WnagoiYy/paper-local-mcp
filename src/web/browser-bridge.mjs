@@ -2,7 +2,7 @@ import { WebSocketServer } from 'ws'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { z } from 'zod'
-import { parseBody } from '../design/text-update.mjs'
+import { inlineText, normalizedStyles } from './inline-text.mjs'
 import { renderedJSX } from './rendered-jsx.mjs'
 import { registerPublicRaster } from './public-raster.mjs'
 import { pairedRaster } from './paired-raster.mjs'
@@ -22,10 +22,11 @@ export function makeBridge() {
     paired,
     documentId,
     textFormatting = false,
+    combinedFormatting = false,
     tries = 0
   const status = () => ({
     connected: !!client,
-    ...(client && { textFormatting }),
+    ...(client && { textFormatting, combinedFormatting }),
     pairing: !!listener && !client,
     ...(paired ?? requested),
     expiresAt: listener ? new Date(deadline).toISOString() : null,
@@ -36,6 +37,7 @@ export function makeBridge() {
     const server = listener
     client = listener = code = requested = paired = documentId = undefined
     textFormatting = false
+    combinedFormatting = false
     server?.clients.forEach((ws) => ws.terminate())
     server?.close()
   }
@@ -96,6 +98,7 @@ export function makeBridge() {
           if (route && typeof msg.documentId === 'string' && /^[\w-]{1,128}$/.test(msg.documentId))
             documentId = msg.documentId
           textFormatting = !!documentId && msg.textFormatting === true
+          combinedFormatting = textFormatting && msg.combinedFormatting === true
           code = undefined
           client = ws
           deadline = Date.now() + 15 * 60_000
@@ -374,7 +377,7 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   if (reader) return reader
   register(
     'update_styles',
-    'Format one verified active text layer. Read get_selection first and check canFormatText. Use one property per call. Supports color #RRGGBB, fontWeight 400/700, fontStyle normal/italic, textDecoration none/underline/line-through. Clear the old decoration before switching. Check get_node_info.styleReadback after exiting the editor. Never retry ambiguous writes.',
+    'Format one verified active text layer. Read get_selection first and check canFormatText. Combine properties when canCombineStyles is true. Supports color #RRGGBB, fontWeight 400/700, fontStyle normal/italic, textDecoration none/underline/line-through. Check get_node_info.styleReadback after exiting the editor. Never retry ambiguous writes.',
     {
       fileId: id,
       updates: z
@@ -410,36 +413,25 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
         styles,
       } = updates[0]
       const keys = Object.keys(styles)
-      if (keys.length !== 1) throw Error('Specify one supported style at a time')
-      const property = keys[0]
-      const raw = String(styles[property])
-      const value =
-        property === 'color'
-          ? 'rgb(' +
-            raw
-              .slice(1)
-              .match(/../g)
-              .map((s) => parseInt(s, 16))
-              .join(', ') +
-            ')'
-          : property === 'fontWeight'
-            ? ({ normal: '400', bold: '700' }[raw] ?? raw)
-            : raw
+      if (!keys.length) throw Error('Specify at least one supported style')
+      const normalized = normalizedStyles(styles)
       const doc = bridge.documentId()
       if (!doc || !bridge.status().textFormatting)
         throw Error('Pair Paper Local extension 0.7.0 or newer before formatting')
+      if (keys.length > 1 && !bridge.status().combinedFormatting)
+        throw Error('Pair Paper Local extension 0.8.0 or newer for combined formatting')
       const result = await bridge.send('update_styles', {
         fileId,
         nodeId,
         useSelection: true,
-        property,
-        value,
+        ...(keys.length === 1
+          ? { property: keys[0], value: normalized[keys[0]] }
+          : { styles: normalized }),
       })
       if (
         doc === bridge.documentId() &&
         result.nodeId === nodeId &&
-        result.property === property &&
-        result.textStyles?.[property] === value &&
+        keys.every((k) => result.textStyles?.[k] === normalized[k]) &&
         typeof result.text === 'string' &&
         result.editorMatches &&
         result.inputSeen &&
@@ -451,7 +443,7 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
   )
   register(
     'set_text_content',
-    'Replace one plain text layer after get_selection. For a verified node with a caret or full selection, pass fileId and one updates entry with that nodeId and plain HTML with br. Unmarked editors require full selection, revision and expected. Empty editors require allowEmpty. After reopening and pairing, inspect get_node_info for writeReadback.',
+    'Replace one text layer after get_selection. Use fileId and one updates entry with nodeId and html. wholeLayerUpdateAvailable accepts plain text and br, preserving supported uniform styles. canReplaceInline accepts b, i, u, s and span with color #RRGGBB, font-weight, font-style or text-decoration, inherited from the layer. Unmarked editors require full selection, revision and expected. Empty editors require allowEmpty. After reopening and pairing, inspect get_node_info for writeReadback and styleReadback.',
     {
       nodeId: nodeId.optional(),
       fileId: z.string().min(1).max(240).optional(),
@@ -470,13 +462,14 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
         .optional(),
     },
     async (args) => {
-      let { nodeId, text } = args
+      let { nodeId, text } = args,
+        parts
       if (args.updates) {
         if (nodeId !== undefined || text !== undefined)
           throw Error('Choose updates or nodeId and text')
         const entry = args.updates[0]
-        const body = parseBody(entry.html)
-        if (body.underline) throw Error('Use plain text and br only')
+        const body = inlineText(entry.html)
+        parts = body.parts
         nodeId = entry.nodeId
         text = body.text
       }
@@ -494,7 +487,10 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
           'Check the reviewed node and expected text. An empty editor requires allowEmpty.',
         )
       const doc = bridge.documentId()
+      if (parts && (!useSelection || !bridge.status().combinedFormatting))
+        throw Error('Inline formatting requires a verified selection and extension 0.8.0 or newer')
       const result = await bridge.send('set_text_content', {
+        parts,
         useSelection,
         nodeId,
         text,
@@ -511,8 +507,11 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
         result.inputSeen &&
         result.editorMatches &&
         result.renderedNodeVerified
-      )
-        readback.record(doc, result)
+      ) {
+        readback.record(doc, { ...result, textStyles: undefined })
+        if ((result.preservedStyles || result.inlineStyles) && result.textStyles)
+          styleReadback.record(doc, result)
+      }
       return result
     },
   )

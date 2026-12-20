@@ -112,7 +112,25 @@ get_font_family_info 接受 fileId 和 familyNames 数组。families 记录页�
 }
 ~~~
 
-一次只能指定一个节点和一个属性。支持 color（六位十六进制）、fontWeight（400、700、normal、bold）、fontStyle（normal、italic）和 textDecoration（none、underline、line-through）。切换下划线和删除线前需先清除原装饰。需同时改字和改样式时，先改字。set_text_content 会拒绝带格式的编辑框。
+一次指定一个节点。支持 color（六位十六进制）、fontWeight（400、700、normal、bold）、fontStyle（normal、italic）和 textDecoration（none、underline、line-through）。单独切换下划线和删除线前需先清除原装饰。
+
+扩展 0.8.0 起，browser_status 的 combinedFormatting 表示扩展支持组合格式。get_selection 返回 canCombineStyles 为 true 时，可在同一个 styles 对象里传入多项属性。扩展通过一次浏览器编辑应用组合样式。遇到无法覆盖的继承样式会拒绝写入。wholeLayerUpdateAvailable 为 true 时，使用纯文字和 br 改字会保留受支持的统一格式。
+
+### 同一层内分段设置样式
+
+get_selection 返回 canReplaceInline 为 true 时，可以用 set_text_content 整层替换行内内容。没有指定样式的片段继承文字层的基础格式。以下示例把价格设为红色粗体，第二行设为斜体。
+
+~~~json
+{
+  "fileId": "sample",
+  "updates": [{
+    "nodeId": "row.b@a[2]",
+    "html": "价格 <span style='font-weight:700;color:#ff0000'>¥99</span><br><i>有效</i>"
+  }]
+}
+~~~
+
+允许 b、strong、i、em、u、s、span、br。行内 CSS 只接受 color、font-weight、font-style、text-decoration。上限为 64 个文字或换行片段，嵌套最多 12 层。扩展只接收解析后的文字和限定样式。get_node_info 返回 inlineStyles，按顺序记录各段样式和 UTF-16 长度，长度不含换行符。分段替换后的 styleReadback 会检查每段的范围和样式。
 
 服务通过浏览器原生格式命令编辑，检查输入事件、正文和每段文字的实际格式。get_computed_styles 和 get_node_info 的 textStyles 汇总文字样式，mixed 表示各段不一致。退出编辑后，get_node_info 的 styleReadback 会同时比较正文和这四项样式。重新加载、配对后可以再次核对。这个功能在离线测试页验证过，仍需在可编辑的 Paper 文件中验证保存和同步。
 

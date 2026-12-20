@@ -1,6 +1,6 @@
 {
   "name": "paper-local-mcp",
-  "version": "3.4.0",
+  "version": "3.5.0",
   "description": "Independent local JSX drafts and Paper web tools",
   "main": "server.mjs",
   "scripts": {
