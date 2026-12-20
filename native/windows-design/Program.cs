@@ -10,13 +10,34 @@ using System.Windows.Automation;
 
 // Standalone Windows host. The wire format has no key, click, coordinate,
 // arbitrary selector, window or process arguments.
-internal record Request(string Op, string? Stamp, string? Field, string? Value, long? Deadline);
+internal record Request(string Op, string? Stamp, string? Field, string? Value, long? Deadline, string? FileId);
 
 internal record View(string Session, string File, string Page, string? Anchor,
     string Title, string Focus, List<Row> Rows, long Window, uint Process, string Document);
 internal static class Program
 {
     [DllImport("user32.dll")] static extern nint GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(nint hwnd);
+    delegate bool Enumerate(nint hwnd, nint context);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Enumerate callback, nint context);
+    static nint PaperWindow(string expected)
+    {
+        var candidates = new List<nint>();
+        var ids = new HashSet<uint>();
+        foreach (var p in Process.GetProcessesByName("Paper"))
+        {
+            using (p)
+                if (string.Equals(p.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase))
+                    ids.Add((uint)p.Id);
+        }
+        Check(EnumWindows((hwnd, _) => {
+            GetWindowThreadProcessId(hwnd, out uint owner);
+            if (ids.Contains(owner) && IsWindowVisible(hwnd))
+                candidates.Add(hwnd);
+            return true;
+        }, 0));
+        return candidates.Single();
+    }
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     static void Check(bool ok) { if (!ok) throw new InvalidOperationException(); }
@@ -30,23 +51,52 @@ internal static class Program
     }
     static object Execute(Request request)
     {
-        Check(request.Op is "inspect" or "set");
-        var handle = GetForegroundWindow();
+        Check(request.Op is "inspect" or "inspectVisible" or "listVisible" or "set");
+        var background = request.Op is "inspectVisible" or "listVisible";
+        var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Paper", "Paper.exe");
+        var handle = background ? PaperWindow(expected) : GetForegroundWindow();
         Check(handle != 0);
         GetWindowThreadProcessId(handle, out uint pid);
         using var process = Process.GetProcessById(checked((int)pid));
-        var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Paper", "Paper.exe");
         Check(string.Equals(process.MainModule?.FileName, expected, StringComparison.OrdinalIgnoreCase));
         var window = AutomationElement.FromHandle(handle);
-        var focus = AutomationElement.FocusedElement;
-        Check(!focus.Current.IsPassword && Inside(focus, window));
-        var docs = window.FindAll(TreeScope.Descendants, new AndCondition(
-            new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document),
-            new PropertyCondition(AutomationElement.AutomationIdProperty, "RootWebArea")));
-        var doc = docs.Cast<AutomationElement>().Single(d => !d.Current.IsOffscreen && Inside(focus, d));
-        string Url() => ((ValuePattern)doc.GetCurrentPattern(ValuePattern.Pattern)).Current.Value;
+        var focus = background ? window : AutomationElement.FocusedElement;
+        if (!background) Check(!focus.Current.IsPassword && Inside(focus, window));
+        const string filePattern = @"\Ahttps://app\.paper\.design/file/([0-9A-HJKMNP-TV-Z]{26})/([A-Za-z0-9_-]{1,128})(?:/([A-Za-z0-9_-]{1,128}))?/?(?:[?#]\S*)?\z";
+        string Address(AutomationElement d) => d.TryGetCurrentPattern(ValuePattern.Pattern, out var p) ? ((ValuePattern)p).Current.Value : "";
+        IEnumerable<AutomationElement> Documents()
+        {
+            var docs = window.FindAll(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Document),
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "RootWebArea")));
+            return docs.Cast<AutomationElement>().Where(d => !d.Current.IsOffscreen);
+        }
+        if (request.Op == "listVisible")
+        {
+            var files = Documents().Select(d => (doc:d, route:Regex.Match(Address(d),filePattern)))
+                .Where(t => t.route.Success)
+                .Select(t => new { fileId=t.route.Groups[1].Value, pageId=t.route.Groups[2].Value, title=t.doc.Current.Name })
+                .ToArray();
+            Check(!process.HasExited && PaperWindow(expected)==handle);
+            return new { status="listed", files };
+        }
+        AutomationElement CurrentDocument()
+        {
+            if (background && request.FileId != null)
+            {
+                Check(Regex.IsMatch(request.FileId, @"\A[0-9A-HJKMNP-TV-Z]{26}\z"));
+                return Documents().Single(d => Regex.Match(Address(d),filePattern).Groups[1].Value == request.FileId);
+            }
+            // Paper may report every mounted tab as visible. Never pick by order.
+            var title = window.Current.Name;
+            if (background) Check(!string.IsNullOrWhiteSpace(title));
+            return Documents().Single(d =>
+                (background ? d.Current.Name == title + " · Paper" : Inside(focus, d)));
+        }
+        var doc = CurrentDocument();
+        string Url() => Address(doc);
         var url = Url();
-        var route = Regex.Match(url, @"\Ahttps://app\.paper\.design/file/([0-9A-HJKMNP-TV-Z]{26})/([A-Za-z0-9_-]{1,128})(?:/([A-Za-z0-9_-]{1,128}))?/?(?:[?#]\S*)?\z");
+        var route = Regex.Match(url, filePattern);
         Check(route.Success);
         var root = doc.FindAll(TreeScope.Descendants, new AndCondition(
             new PropertyCondition(AutomationElement.AutomationIdProperty, "root"),
@@ -84,7 +134,7 @@ internal static class Program
                     Regex.IsMatch(raw, @"\A(?:[0-9a-fA-F]{6}|-?[0-9]{1,8}(?:\.[0-9]{1,8})?%?|Fit|Fill|Mixed|－)\z"))
                 {
                     value = raw;
-                    writable = c.IsEnabled && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false;
+                    writable = !background && c.IsEnabled && e.GetCachedPropertyValue(ValuePattern.IsReadOnlyProperty, true) is false;
                 }
                 if (role == "ComboBox") targets.Add(key, e);
                 rows.Add(new(role, name, value, writable, key,
@@ -104,6 +154,12 @@ internal static class Program
             route.Groups[3].Success ? route.Groups[3].Value : null, doc.Current.Name, Key(focus), rows,
             handle.ToInt64(), pid, Key(doc));
         var stamp = Stamp(view);
+        if (background)
+        {
+            Check(Url() == url && !process.HasExited && PaperWindow(expected) == handle &&
+                Automation.Compare(doc,CurrentDocument()) && !root.Current.IsOffscreen && Inside(root, doc) && Inside(doc, window));
+            return new { status = "observed", stamp, view };
+        }
         void Fresh()
         {
             Check(Url() == url && Automation.Compare(focus, AutomationElement.FocusedElement)

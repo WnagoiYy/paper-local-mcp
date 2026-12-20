@@ -5,8 +5,14 @@ import { join } from 'node:path'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { designServer } from './src/windows/windows-design.mjs'
 const args = process.argv.slice(2)
-if (args.some((arg) => !['--allow-styles', '--windows-text', '--read-text'].includes(arg)))
-  throw Error('Only --allow-styles, --read-text and --windows-text are supported')
+const background = args.includes('--background-read')
+if (background && args.length !== 1)
+  throw Error('--background-read is read-only and must be used alone')
+if (
+  !background &&
+  args.some((arg) => !['--allow-styles', '--windows-text', '--read-text'].includes(arg))
+)
+  throw Error('Use --background-read alone or supported foreground options')
 const textWritable = args.includes('--windows-text')
 if (textWritable && args.includes('--read-text'))
   throw Error('Choose --read-text or --windows-text')
@@ -20,8 +26,17 @@ const dll = fileURLToPath(
 )
 if (!existsSync(dotnet) || !existsSync(dll)) throw Error('Run npm run build:windows-design first')
 function send(request) {
+  if (background && !['inspect', 'listVisible'].includes(request.op))
+    throw Error('Background mode is read-only')
   return new Promise((resolve, reject) => {
-    const fail = () => reject(Error('Unable to verify foreground Paper design'))
+    const fail = () =>
+      reject(
+        Error(
+          background
+            ? 'Cannot verify a unique visible Paper window and active design tab'
+            : 'Unable to verify foreground Paper design',
+        ),
+      )
     const child = execFile(
       dotnet,
       [dll],
@@ -38,7 +53,16 @@ function send(request) {
       },
     )
     child.stdin.on('error', fail)
-    child.stdin.end(JSON.stringify(request) + '\n')
+    child.stdin.end(
+      JSON.stringify(
+        background
+          ? {
+              op: request.op === 'inspect' ? 'inspectVisible' : 'listVisible',
+              fileId: request.fileId,
+            }
+          : request,
+      ) + '\n',
+    )
   })
 }
 const textAdapter =
@@ -46,6 +70,7 @@ const textAdapter =
     ? (await import('./src/windows/windows-text.mjs')).windowsAdapter()
     : undefined
 await designServer(send, {
+  background,
   writable: args.includes('--allow-styles'),
   textAdapter,
   textWritable,

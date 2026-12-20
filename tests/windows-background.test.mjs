@@ -1,0 +1,70 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { fileURLToPath } from 'node:url'
+import { designServer } from '../src/windows/windows-design.mjs'
+import { invoke } from '../client.mjs'
+
+test('background inspection cannot register mutation or text adapters', () => {
+  for (const opt of [{ writable: true }, { textAdapter: {} }, { textWritable: true }])
+    assert.throws(() => designServer(() => {}, { background: true, ...opt }), /read-only/)
+})
+
+test(
+  'inspect mounted Paper tabs without focus or writes',
+  { skip: process.env.PAPER_DESKTOP_TEST !== '1' || process.platform !== 'win32', timeout: 120000 },
+  async (t) => {
+    const client = new Client({ name: 'paper-local-background-test', version: '1' })
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [
+          fileURLToPath(new URL('../windows-design-server.mjs', import.meta.url)),
+          '--background-read',
+        ],
+      }),
+    )
+    t.after(() => client.close())
+    const names = (await client.listTools()).tools.map((x) => x.name)
+    assert.ok(!names.includes('update_styles') && !names.includes('set_text_content'))
+    const call = (name, args) => invoke(client, name, args)
+    const active = await call('get_basic_info')
+    const { files } = await call('list_resources')
+    assert.ok(files.some((f) => f.fileId === active.fileId && f.pageId === active.pageId))
+    let rows = 0
+    for (const { fileId, pageId } of files.slice(0, 5)) {
+      if (files.filter((f) => f.fileId === fileId).length !== 1) continue
+      const target = { fileId, pageId }
+      const info = await call('get_basic_info', target)
+      assert.equal(info.writable, false)
+      assert.equal(info.background, true)
+      const selection = await call('get_selection', target)
+      assert.equal(selection.fileId, fileId)
+      assert.equal(selection.pageId, pageId)
+      await assert.rejects(
+        call('get_basic_info', { fileId, pageId: pageId === 'other' ? 'other2' : 'other' }),
+        /mismatch/,
+      )
+      const found = await call('find_nodes', { ...target, namePattern: '*' })
+      if (!info.visibleLayers.length) continue
+      const nodeIds = info.visibleLayers.map((n) => n.nodeId)
+      assert.ok(found.total >= nodeIds.length)
+      const result = await call('get_node_info', { fileId, nodeIds })
+      assert.deepEqual(
+        result.nodes.map((n) => n.name),
+        info.visibleLayerNames.slice(0, 100),
+      )
+      rows += result.nodes.length
+      if (info.hierarchySource === 'unknown') {
+        for (const method of ['get_children', 'get_tree_summary'])
+          await assert.rejects(
+            call(method, { fileId, nodeIds: [nodeIds[0]] }),
+            /Hierarchy unavailable/,
+          )
+      }
+    }
+    assert.equal((await call('get_basic_info')).fileId, active.fileId)
+    console.log('Mounted design tabs', files.length, 'verified rows', rows)
+  },
+)

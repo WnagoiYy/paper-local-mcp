@@ -143,10 +143,12 @@ function surface(result) {
 }
 export function designServer(
   send,
-  { writable = false, now = Date.now, textAdapter, textWritable = false } = {},
+  { writable = false, now = Date.now, textAdapter, textWritable = false, background = false } = {},
 ) {
+  check(!background || (!writable && !textAdapter && !textWritable), 'Background mode is read-only')
   const server = new McpServer({ name: 'paper-windows-design', version: '0.1.0' })
   let ticket,
+    requestedFile,
     textTicket,
     imported,
     busy = false
@@ -177,6 +179,7 @@ export function designServer(
     server.registerTool(name, { description, inputSchema }, async (args) => {
       check(!busy, 'Wait for the pending inspection')
       busy = true
+      requestedFile = background ? args.fileId : undefined
       try {
         if (args.inspectionId !== undefined && historical) {
           const request = historical.parse(args)
@@ -211,11 +214,42 @@ export function designServer(
         )
         return { content: [{ type: 'text', text: JSON.stringify(await fn(args)) }] }
       } finally {
+        requestedFile = undefined
         busy = false
       }
     })
   }
-  const inspect = async () => surface(await send({ op: 'inspect' }))
+  if (background)
+    tool(
+      'list_resources',
+      'List mounted Paper design tabs in the visible desktop window. No archived files, folders or cloud listing.',
+      {
+        limit: z.number().int().min(1).max(100).default(50),
+        includeArchived: z.literal(false).optional(),
+        parentId: z.never().optional(),
+      },
+      async ({ limit }) => {
+        const { files } = z
+          .object({
+            status: z.literal('listed'),
+            files: z.array(z.object({ fileId, pageId, title: z.string() })),
+          })
+          .parse(await send({ op: 'listVisible' }))
+        return {
+          files: files.slice(0, limit),
+          truncated: files.length > limit,
+          complete: false,
+          scope: 'Mounted desktop design tabs only',
+        }
+      },
+    )
+  const inspect = async () => {
+    const result = surface(
+      await send({ op: 'inspect', ...(requestedFile && { fileId: requestedFile }) }),
+    )
+    check(!requestedFile || result.data.fileId === requestedFile, 'Visible file mismatch')
+    return result
+  }
   async function verifyLayout(snapshot) {
     const { layout, sidebar } = await inspect()
     const { summary, samples } = snapshot
@@ -303,7 +337,9 @@ export function designServer(
   for (const name of ['get_selection', 'get_basic_info']) {
     tool(
       name,
-      'Read visible pages, layers and inspector in the foreground Paper file. get_selection issues one short-lived local reference when the selection is eligible.' +
+      (background
+        ? 'Read the active design tab or use fileId from list_resources to inspect another mounted tab without switching focus. Read-only.'
+        : 'Read visible pages, layers and inspector in the foreground Paper file. get_selection issues one short-lived local reference when the selection is eligible.') +
         (textAdapter && name === 'get_selection'
           ? ' Pass textEditor:true for one fully selected line of text.'
           : ''),
@@ -317,7 +353,7 @@ export function designServer(
       async (a) => {
         ticket = undefined
         textTicket = undefined
-        search.clear()
+        if (!background) search.clear()
         if (a.textEditor) {
           const { textEditor, ...scope } = a
           return textCall(name, scope)
@@ -325,7 +361,7 @@ export function designServer(
         const s = await inspect()
         check(
           (!a.fileId || a.fileId === s.data.fileId) && (!a.pageId || a.pageId === s.data.pageId),
-          'Foreground file or page mismatch',
+          background ? 'Visible file or page mismatch' : 'Foreground file or page mismatch',
         )
         if (name === 'get_selection' && s.eligible) {
           ticket = issue(s)
@@ -333,6 +369,11 @@ export function designServer(
         const catalog = search.catalog(s)
         return {
           ...s.data,
+          ...(background && {
+            scope:
+              'Read-only visible Paper tab. Layer rows may be incomplete. No keyboard focus required.',
+            background: true,
+          }),
           visibleLayers: catalog.items.slice(0, 100),
           visibleLayersTruncated: catalog.items.length > 100,
           hierarchySource: s.structured ? 'UIA TreeItem' : 'unknown',

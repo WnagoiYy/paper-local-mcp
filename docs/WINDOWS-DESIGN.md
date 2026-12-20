@@ -1,8 +1,24 @@
-# Windows 前台设计服务
+# Windows 桌面客户端测试
 
 普通 MCP 客户端可单独启动 windows-design-server.mjs。服务通过 .NET 的 Windows UI Automation 按需检查当前 Paper 设计窗口，不需要 Codex 电脑操作宿主、官方 MCP、剪贴板或网络监听。只支持 x64 Windows，目标程序路径为 %ProgramFiles%\Paper\Paper.exe，需使用英文界面。
 
-**实验状态**　已通过 Windows 编译和真实 stdio 工具发现。读写测试使用模拟窗口。真实 Paper 能否提供稳定的控件树、响应属性设置并保存文档，仍需验证。写操作仅用于可丢弃的测试稿。
+**实验状态**　已在 Windows 版 Paper 0.5.20 的真实窗口通过 stdio 核对两个已打开的文件。在 Welcome to Paper 中读到 4 个页面名称，按引用核对了 8 个侧栏图层。当前侧栏未提供 TreeItem，无法确认直接子节点。图层行名称不能代替文字正文。写入和云端保存仍未实测。
+
+## 后台只读测试
+
+此入口仅在源码仓库中提供，不会给默认 npm 包增加 Windows 依赖。先运行 `npm run build:windows-design`。用下面的命令对当前打开的 Paper 文件做只读测试。
+
+~~~powershell
+$env:PAPER_DESKTOP_TEST = '1'
+node --test tests/windows-background.test.mjs
+~~~
+
+MCP 客户端可使用 `node windows-design-server.mjs --background-read`。此参数必须单独使用，不能启用样式或文字写入。无需切换焦点或切换文件。最小化时能否读取取决于系统是否继续提供文档控件。
+
+- list_resources 仅列出本机 Paper 窗口已加载的设计标签页，顺序来自客户端。无法查询云端目录或归档。
+- get_basic_info 和 get_selection 默认读取窗口标题唯一匹配的设计文档。传入 list_resources 返回的 fileId 可读取其他已加载文件。只允许一个 Paper 主窗口，文件匹配不唯一时拒绝读取。
+- find_nodes 可用 namePattern 查询当前侧栏。get_node_info 使用同一文件的临时图层引用。窗口、选区或图层变化、跨文件查询或超过 45 秒后需要重新查询。
+- 客户端只有平铺标签时，get_children 和 get_tree_summary 报告层级不可用。侧栏返回零行也无法证明文件为空。
 
 ## 启动
 
@@ -30,7 +46,7 @@ args = ["C:/projects/paper-local-mcp/windows-design-server.mjs"]
 | 追加 --read-text | 可读全选的单行纯文字，不注册文字修改工具 |
 | 追加 --windows-text | 支持读取全选的单行纯文字，并注册 set_text_content |
 
-两个文字参数只选一个，都需要编译 windows-text。样式写入单独启用。启动不会读取窗口。服务不会切换窗口或自动选择图层。调用期间 Paper 需在前台且焦点在目标设计内。客户端抢焦点会导致核验失败。默认的 server.mjs 和其他 MCP 配置不受影响。
+两个文字参数只选一个，都需要编译 windows-text。样式写入单独启用。启动不会读取窗口。服务不会切换窗口或自动选择图层。除后台只读模式外，调用期间 Paper 需在前台且焦点在目标设计内。客户端抢焦点会导致核验失败。默认的 server.mjs 和其他 MCP 配置不受影响。
 
 ## 读取层级
 
