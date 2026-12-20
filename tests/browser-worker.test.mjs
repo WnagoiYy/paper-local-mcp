@@ -55,10 +55,11 @@ test(
     t.after(() => browser.close())
     const page = await browser.newPage({ offline: true })
     const tab = { id: 12, url: 'https://app.paper.design' + path, active: true, title: 'isolated' }
+    let reopenedTitle
     await page.route('**/*', (route) =>
       route.fulfill({
         contentType: 'text/html;charset=utf-8',
-        body: '<main id="root"><div data-node-id="card"><div data-node-id="row.b@a[2]" data-text-color-fill contenteditable="true">旧标题</div></div></main>',
+        body: `<main id="root"><div data-node-id="card"><div data-node-id="row.b@a[2]" data-text-color-fill ${reopenedTitle ? '' : 'contenteditable="true"'}>${reopenedTitle ?? '旧标题'}</div></div></main>`,
       }),
     )
     await page.goto(tab.url)
@@ -210,17 +211,49 @@ test(
     await popup({ type: 'disconnect' })
     await pair()
     await assert.rejects(write(), /selection changed/)
+    await page.evaluate(() => {
+      const node = document.querySelector('[contenteditable]').firstChild
+      getSelection().setBaseAndExtent(node, 0, node, 1)
+    })
+    assert.equal((await call('get_selection')).wholeLayerUpdateAvailable, false)
+    await assert.rejects(write(), /entire text/)
+    const caret = (offset) =>
+      page.evaluate(
+        (pos) =>
+          getSelection().collapse(document.querySelector('[contenteditable]').firstChild, pos),
+        offset,
+      )
+    await caret(1)
+    assert.equal((await call('get_selection')).wholeLayerUpdateAvailable, true)
+    await caret(2)
+    await assert.rejects(write(), /selection changed/)
     await call('get_selection')
     const updated = await write()
     assert.equal(updated.nodeId, leaf.id)
     assert.equal(updated.editorMatches, true)
     assert.equal(updated.persistence, 'unverified')
+    const verify = async () =>
+      (await call('get_node_info', { fileId, nodeIds: [leaf.id] })).nodes[0].writeReadback
+    assert.deepEqual(await verify(), {
+      matches: null,
+      observation: 'editor-active',
+      cloudSaveVerified: false,
+    })
     await assert.rejects(write(), /selection changed/)
     await page.evaluate(() =>
       document.querySelector('[contenteditable]').removeAttribute('contenteditable'),
     )
     const after = await call('get_node_info', { fileId, nodeIds: [leaf.id] })
     assert.equal(after.nodes[0].textContent, '新标题 🌄')
+    assert.deepEqual(await verify(), {
+      matches: true,
+      observation: 'same-document',
+      cloudSaveVerified: false,
+    })
+    await call('browser_disconnect')
+    await popup({ type: 'disconnect' })
+    await pair()
+    assert.equal((await verify()).observation, 'same-document')
     await page.evaluate(() => {
       document.activeElement.blur()
       document.querySelector('[data-node-id=card]').setAttribute('aria-selected', 'true')
@@ -239,5 +272,18 @@ test(
     onUpdate(tab.id, { status: 'loading' })
     assert.equal((await popup({ type: 'status' })).connected, false)
     await call('browser_disconnect')
+    for (const title of ['新标题 🌄', '旧标题']) {
+      reopenedTitle = title
+      documentId += 'x'
+      await page.reload()
+      await pair()
+      assert.deepEqual(await verify(), {
+        matches: title === '新标题 🌄',
+        observation: 'new-document',
+        cloudSaveVerified: false,
+      })
+      await call('browser_disconnect')
+      await popup({ type: 'disconnect' })
+    }
   },
 )

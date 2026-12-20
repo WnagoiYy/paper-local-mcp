@@ -24,7 +24,7 @@ args = ["--browser"]
 
 | args | 数据来源 |
 |---|---|
-| `["--browser"]` | 通过[扩展配对](docs/BROWSER.md)读取已登录的 Paper 网页，修改当前全选的纯文字 |
+| `["--browser"]` | 通过[扩展配对](docs/BROWSER.md)读取已登录的 Paper 网页，修改当前编辑的纯文字层，重开后核对正文 |
 | `["--public-page", "https://app.paper.design/file/01M9XS72MBY0PWN3VYW0WG7GQT/Pa1"]` | 直接读取公开页面，不需要扩展 |
 | `[]` | 本地 SQLite 草稿，默认不会修改 Paper 文件 |
 

@@ -8,6 +8,7 @@ import { registerPublicRaster } from './public-raster.mjs'
 import { familyNames, localFontInfo } from '../design/local-fonts.mjs'
 import { readWebAsset, originalImage, jpegPreview } from '../export/fill-image.mjs'
 import { searchShape } from '../design/node-search.mjs'
+import { textReadback } from './text-readback.mjs'
 
 export function makeBridge() {
   let listener,
@@ -18,6 +19,7 @@ export function makeBridge() {
     watch,
     requested,
     paired,
+    documentId,
     tries = 0
   const status = () => ({
     connected: !!client,
@@ -29,7 +31,7 @@ export function makeBridge() {
     if (pending) pending.fail(Error('Session closed. Check the editor before retrying.'))
     clearInterval(watch)
     const server = listener
-    client = listener = code = requested = paired = undefined
+    client = listener = code = requested = paired = documentId = undefined
     server?.clients.forEach((ws) => ws.terminate())
     server?.close()
   }
@@ -87,6 +89,8 @@ export function makeBridge() {
           }
           clearTimeout(timer)
           paired = route ? { fileId: route[1], pageId: route[2] } : undefined
+          if (route && typeof msg.documentId === 'string' && /^[\w-]{1,128}$/.test(msg.documentId))
+            documentId = msg.documentId
           code = undefined
           client = ws
           deadline = Date.now() + 15 * 60_000
@@ -149,11 +153,12 @@ export function makeBridge() {
       })
     })
   }
-  return { open, close, status, send }
+  return { open, close, status, send, documentId: () => documentId }
 }
 
 export function registerBrowser(server, { standalone = false, reader } = {}) {
   const bridge = reader ?? makeBridge()
+  const readback = reader ? null : textReadback()
   const register = (name, description, inputSchema, run) =>
     server.registerTool(
       standalone && !['connect', 'disconnect', 'status'].includes(name) ? name : 'browser_' + name,
@@ -350,16 +355,19 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
               pageId: id.optional(),
               nodeIds: targeted.nodeIds.optional(),
             },
-      (args) => {
+      async (args) => {
         if (args.nodeIds && !args.fileId) throw Error('Include fileId with nodeIds')
-        return bridge.send(method, args)
+        const doc = bridge.documentId?.()
+        const result = await bridge.send(method, args)
+        if (method === 'get_node_info' && args.nodeIds && doc) readback?.compare(doc, result)
+        return result
       },
     )
   }
   if (reader) return reader
   register(
     'set_text_content',
-    'Replace the fully selected plain editor once. After get_selection returns a verified rendered node, pass fileId and one updates entry with that nodeId and plain HTML with br. Unmarked editors require revision and expected. Empty editors require allowEmpty. Reopen to verify persistence.',
+    'Replace one plain text layer after get_selection. For a verified node with a caret or full selection, pass fileId and one updates entry with that nodeId and plain HTML with br. Unmarked editors require full selection, revision and expected. Empty editors require allowEmpty. After reopening and pairing, inspect get_node_info for writeReadback.',
     {
       nodeId: nodeId.optional(),
       fileId: z.string().min(1).max(240).optional(),
@@ -377,7 +385,7 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
         .refine((t) => t.split('\n').every((line) => !!line.trim()))
         .optional(),
     },
-    (args) => {
+    async (args) => {
       let { nodeId, text } = args
       if (args.updates) {
         if (nodeId !== undefined || text !== undefined)
@@ -401,7 +409,8 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
         throw Error(
           'Check the reviewed node and expected text. An empty editor requires allowEmpty.',
         )
-      return bridge.send('set_text_content', {
+      const doc = bridge.documentId()
+      const result = await bridge.send('set_text_content', {
         useSelection,
         nodeId,
         text,
@@ -410,6 +419,17 @@ export function registerBrowser(server, { standalone = false, reader } = {}) {
         revision: args.revision,
         allowEmpty: args.allowEmpty,
       })
+      if (
+        doc &&
+        doc === bridge.documentId() &&
+        result.nodeId === nodeId &&
+        result.text === text &&
+        result.inputSeen &&
+        result.editorMatches &&
+        result.renderedNodeVerified
+      )
+        readback.record(doc, result)
+      return result
     },
   )
   return bridge

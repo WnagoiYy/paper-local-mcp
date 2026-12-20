@@ -76,7 +76,7 @@ get_font_family_info 接受 fileId 和 familyNames 数组。families 记录页�
 
 普通图层选区只能读取。get_selection 检查带节点 ID 的可见元素是否有明确的 aria-selected 或 data-selected 标记。selectionVerified 为 false 时无法确定选区，不能据此断言用户未选中任何图层。
 
-在可编辑的文件中，进入单个纯文字层并全选正文。调用 get_selection，核对 plainEditor 为 true、selected 与 text 一致。若 renderedNodeVerified 为 true，nodeId 对应已核对的画布文字节点，可以直接调用 set_text_content。例如：
+在可编辑的文件中，把光标放进一个纯文字层，或全选正文。调用 get_selection，核对正文和节点 ID。若 wholeLayerUpdateAvailable 为 true，以下调用会替换整层文字。选中部分正文时会拒绝写入。
 
 ~~~json
 {
@@ -85,11 +85,21 @@ get_font_family_info 接受 fileId 和 familyNames 数组。families 记录页�
 }
 ~~~
 
-只支持当前选中的一个编辑框。服务会对照刚才读取的正文、选区、编辑元素和节点标记。换页、重新配对、替换编辑框、重复 ID 或旧选区过期都需要重新读取。退出编辑后可用同一 ID 调用 get_node_info 核对 textContent。只有重新加载文件后再次看到目标内容，才能进一步判断保存结果。
+只支持当前一个编辑框。服务会核对正文、选区、编辑元素和节点标记。移动光标、换页、重新配对、替换编辑框、重复 ID 或选区过期都需要重新读取。
+
+扩展 0.5.1 起，退出编辑后用同一 fileId 和 nodeIds 调用 get_node_info，可查看节点的 writeReadback。保持 MCP 进程运行，重新加载页面并配对后可再次核对。服务按文件、页面和节点区分记录，只在内存中比较最近 50 个节点的文字摘要，超过 15 分钟失效。比较时统一换行符并将不换行空格视为空格。
+
+| observation | matches 的含义 |
+| --- | --- |
+| editor-active 或 unavailable | 暂时无法核对，值为 null |
+| same-document | 当前文档的正文是否符合上次写入，原页重新配对也属于此类 |
+| new-document | 新打开或重新加载的文档中，正文是否符合上次写入 |
+
+即使新文档内容一致，也可能来自浏览器缓存。cloudSaveVerified 始终为 false。服务不会主动刷新页面或持续监听。
 
 ### 无法匹配画布节点时
 
-- renderedNodeVerified 为 false 时，文字编辑框会返回临时 nodeId 和 revision。不能使用查询到的画布 ID 代替临时引用。以下使用默认服务的工具名。
+- renderedNodeVerified 为 false 时，先全选正文再调用 browser_get_selection，使用返回的临时 nodeId 和 revision。不能使用查询到的画布 ID 代替临时引用。以下使用默认服务的工具名。
 - browser_set_text_content 传入 fileId、revision、旧值 expected，并在 nodeId 加 text 或单条 updates 中选一种。text 可含换行。updates 形如 `[{nodeId, html:"山间晨光 🌤️<br>日出 06:42 &amp; 云海"}]`。仅接受纯文本、实体和换行，不能带格式。若确认是新建的空画布正文，要求 emptyEditor 为 true，传 expected 为空字符串、allowEmpty 为 true。
 - 引用只适用于当前编辑元素，45 秒失效，一次写入后必须重新读取。跳过含链接、混合样式或嵌入内容的文字。浏览器可能把新行存为 div 或 br，最终以重新打开后的显示文字为准。
 - editorMatches 仅展示浏览器输入事件和文本回读是否符合预期。退出编辑后重新打开同一图层，用 browser_get_node_info 核对，再在桌面端确认是否同步。输入结果不确定时不要自动重试。browser_get_computed_styles 返回的是网页编辑器的 CSS。

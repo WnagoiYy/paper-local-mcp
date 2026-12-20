@@ -411,6 +411,9 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
           const text = textOf(r)
           return {
             ...info(r),
+            editing:
+              r.el.isContentEditable ||
+              !!r.el.querySelector('[contenteditable]:not([contenteditable=false])'),
             textContent: text?.slice(0, 16384),
             textTruncated: (text?.length ?? 0) > 16384,
           }
@@ -527,6 +530,8 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
     nodeId,
     nodeIds: renderedId ? [renderedId] : [],
     renderedNodeVerified: !!renderedId,
+    wholeLayerUpdateAvailable:
+      !!renderedId && plainEditor() && !!text && (selection.isCollapsed || selected === text),
     text,
     selected,
     plainEditor: plainEditor(),
@@ -589,11 +594,25 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
   )
     throw Error('Provide nonempty lines of plain text')
   const empty = emptyEditor() && text === '' && args.allowEmpty === true && !selected
-  if (!empty && (!selected || selected !== text || live.collapsed))
+  const expand = implicit && live.collapsed && !!text && !selected
+  if (!empty && !expand && (!selected || selected !== text || live.collapsed))
     throw Error('Select the entire text of one layer before writing')
   if (!plainEditor() || old.markup !== el.innerHTML)
     throw Error('Use an unchanged plain text editor without styled or embedded content')
   if (args.text === text) return { ...page, changed: false, editorMatches: true, nodeId, text }
+  if (expand) {
+    const all = document.createRange()
+    all.selectNodeContents(el)
+    selection.removeAllRanges()
+    selection.addRange(all)
+    if (
+      document.activeElement !== el ||
+      !inside() ||
+      selection.toString().replace(/\r\n?/g, '\n') !== text ||
+      renderedTarget() !== renderedId
+    )
+      throw Error('Could not select the entire verified layer. Read the selection again.')
+  }
   let inputSeen = false
   const record = (e) => {
     if (
@@ -618,6 +637,7 @@ export async function editorOperation({ path, method, args = {}, sessionId }) {
     ...page,
     nodeId,
     inputSeen,
+    renderedNodeVerified: !!renderedId,
     editorMatches,
     text: actual,
     persistence: 'unverified',

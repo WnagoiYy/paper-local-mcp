@@ -50,7 +50,15 @@ async function connect(code) {
       if (session === s) close()
       reject(Error('连接超时，请重新配对。'))
     }, 5000)
-    ws.onopen = () => ws.send(JSON.stringify({ type: 'pair', path, code: parts[2].toLowerCase() }))
+    ws.onopen = () =>
+      ws.send(
+        JSON.stringify({
+          type: 'pair',
+          path,
+          documentId: document.documentId,
+          code: parts[2].toLowerCase(),
+        }),
+      )
     ws.onclose = () => {
       clearTimeout(timeout)
       if (session === s) close()
